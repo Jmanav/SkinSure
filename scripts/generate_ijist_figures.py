@@ -20,10 +20,10 @@ Colorblind-safe per the IJIST checklist's figure guidance.
 
 Outputs (300 dpi PNG for review + PDF for submission), written to
 paper_ijist/figures/:
-  Figure_3.pdf/png  -- model comparison (accuracy / macro-AUC / MCC bars)
-  Figure_4.pdf/png  -- ROC curves, per class + macro-average
-  Figure_5.pdf/png  -- confusion matrix + per-class sensitivity
-  Figure_6.pdf/png  -- calibration: reliability diagram + ECE/MCE bar chart
+  Figure_1.pdf/png  -- model comparison (accuracy / macro-AUC / MCC bars)
+  Figure_2.pdf/png  -- ROC curves, per class + macro-average
+  Figure_4.pdf/png  -- confusion matrix + per-class sensitivity
+  Figure_3.pdf/png  -- calibration: reliability diagram + ECE/MCE bar chart
 
 Run: ./venv/Scripts/python.exe scripts/generate_ijist_figures.py
 """
@@ -88,6 +88,9 @@ plt.rcParams.update({
     "axes.axisbelow": True,
     "figure.facecolor": "white",
     "savefig.facecolor": "white",
+    # TrueType (Type 42) fonts in PDF output; publishers reject Type 3 fonts.
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42,
 })
 
 
@@ -169,10 +172,10 @@ def main() -> None:
                      ha="center", va="bottom", fontsize=6.5, color=INK)
     fig.suptitle("Model Comparison: Accuracy, Macro-AUC, and MCC (clean 565-image test set)", fontsize=9, y=1.04)
     fig.tight_layout()
-    fig.savefig(OUTDIR / "Figure_3.pdf", bbox_inches="tight")
-    fig.savefig(OUTDIR / "Figure_3.png", dpi=300, bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_1.pdf", bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_1.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print("Wrote Figure_3.pdf/.png")
+    print("Wrote Figure_1.pdf/.png")
 
     # ================================================================
     # Figure 4: ROC curves (per class + macro-average), ensemble only
@@ -198,10 +201,10 @@ def main() -> None:
     ax.spines[["top", "right"]].set_visible(False)
     ax.legend(fontsize=6.5, loc="lower right", frameon=False)
     fig.tight_layout()
-    fig.savefig(OUTDIR / "Figure_4.pdf", bbox_inches="tight")
-    fig.savefig(OUTDIR / "Figure_4.png", dpi=300, bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_2.pdf", bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_2.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print("Wrote Figure_4.pdf/.png")
+    print("Wrote Figure_2.pdf/.png")
 
     # ================================================================
     # Figure 5: confusion matrix + per-class sensitivity
@@ -244,22 +247,29 @@ def main() -> None:
                   va="center", fontsize=6.5, color=INK)
     fig.suptitle("Confusion Matrix and Per-Class Sensitivity: E+C+S Ensemble", fontsize=9, y=1.02)
     fig.tight_layout()
-    fig.savefig(OUTDIR / "Figure_5.pdf", bbox_inches="tight")
-    fig.savefig(OUTDIR / "Figure_5.png", dpi=300, bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_4.pdf", bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_4.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print("Wrote Figure_5.pdf/.png")
+    print("Wrote Figure_4.pdf/.png")
 
     # ================================================================
     # Figure 6: calibration -- reliability diagram + ECE/MCE bar chart
     # ================================================================
-    results_path = NB1OUT / "results.json"
-    cal = None
-    temp = None
-    if results_path.exists():
-        with open(results_path, encoding="utf-8") as f:
-            res = json.load(f)
-        cal = res.get("calibration")
-        temp = res.get("temperature_scaling")
+    # Temperatures, ECEs and their bootstrap CIs come from the rerun JSON
+    # (scripts/ijist_cheap_reruns.py, R2): T fitted per config on the clean
+    # 548-image validation set. The old source, results.json
+    # "temperature_scaling", was the full-748 fit (T=0.8360) and is not used.
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from ijist_cheap_reruns import apply_T, ece_mce
+    with open(NB1OUT / "ijist_cheap_reruns.json", encoding="utf-8") as f:
+        r2 = json.load(f)["R2_temperature"]
+    T = r2["ECS"]["T_clean_val"]
+    probs_scaled = apply_T(probs_ecs, T)
+    # Guard: the probabilities used here must reproduce the JSON's numbers.
+    for got, want in ((ece_mce(probs_ecs, labels)[0], r2["ECS"]["raw"]["ece"]),
+                      (ece_mce(probs_scaled, labels)[0], r2["ECS"]["scaled"]["ece"])):
+        assert abs(got - want) < 1e-6, f"Figure 6 ECE {got} != rerun JSON {want}"
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 3.0))
 
@@ -283,13 +293,9 @@ def main() -> None:
     ax1.plot([0, 1], [0, 1], color=AXIS, linewidth=0.8, linestyle=":", label="Perfect calibration")
     ax1.plot(bin_conf, bin_acc, marker="o", color=CAT["blue"], linewidth=1.4, markersize=4,
               label="E+C+S (before scaling)")
-    if temp is not None:
-        T = temp["T"]
-        probs_scaled = probs_ecs ** (1.0 / T)
-        probs_scaled = probs_scaled / probs_scaled.sum(axis=1, keepdims=True)
-        mids2, bin_acc2, bin_conf2 = conf_acc_bins(probs_scaled, labels)
-        ax1.plot(bin_conf2, bin_acc2, marker="s", color=CAT["orange"], linewidth=1.4, markersize=4,
-                  label=f"After scaling (T={T:.3f})")
+    mids2, bin_acc2, bin_conf2 = conf_acc_bins(probs_scaled, labels)
+    ax1.plot(bin_conf2, bin_acc2, marker="s", color=CAT["orange"], linewidth=1.4, markersize=4,
+              label=f"After scaling (T={T:.3f})")
     ax1.set_xlabel("Mean predicted confidence")
     ax1.set_ylabel("Accuracy")
     ax1.set_xlim(0, 1)
@@ -298,29 +304,39 @@ def main() -> None:
     ax1.spines[["top", "right"]].set_visible(False)
     ax1.legend(fontsize=6.5, loc="upper left", frameon=False)
 
-    # ECE bar chart across configs
-    if cal is not None:
-        order = ["E", "S", "C", "ECS"]
-        disp_names = ["Eff-B1", "Swin-T", "ConvNeXt-T", "E+C+S"]
-        eces = [cal[k]["ece"] for k in order]
-        overconf = [cal[k]["overconfidence"] for k in order]
-        bars = ax2.bar(range(len(order)), eces, color=bar_colors, width=0.6, edgecolor="white", linewidth=0.5)
-        ax2.set_xticks(range(len(order)))
-        ax2.set_xticklabels(disp_names, fontsize=7, rotation=20, ha="right")
-        ax2.set_ylabel("ECE (10 bins)")
-        ax2.set_title("Expected Calibration Error", fontsize=9)
-        ax2.set_ylim(0, max(eces) * 1.35)  # headroom so two-line bar labels clear the title
-        ax2.spines[["top", "right"]].set_visible(False)
-        for b, v, oc in zip(bars, eces, overconf):
-            sign = "+" if oc >= 0 else "−"
-            ax2.text(b.get_x() + b.get_width() / 2, b.get_height(), f"{v:.4f}\n({sign}{abs(oc):.4f})",
-                      ha="center", va="bottom", fontsize=6, color=INK)
+    # ECE before vs after per-config temperature scaling, with 95% bootstrap CIs
+    order = ["E", "S", "C", "ECS"]
+    disp_names = ["Eff-B1", "Swin-T", "ConvNeXt-T", "E+C+S"]
+    x = np.arange(len(order))
+    w = 0.36
+    for off, key, ci_key, color, lab in ((-w / 2, "raw", "raw_ci", CAT["blue"], "Before scaling"),
+                                        (w / 2, "scaled", "scaled_ci", CAT["orange"], "After scaling")):
+        vals = np.array([r2[k][key]["ece"] for k in order])
+        lo = np.array([r2[k][ci_key]["ece"][0] for k in order])
+        hi = np.array([r2[k][ci_key]["ece"][1] for k in order])
+        bars = ax2.bar(x + off, vals, width=w, color=color, edgecolor="white", linewidth=0.5, label=lab)
+        # Percentile intervals drawn as segments, not +/- error bars: binned
+        # ECE is biased upward on resamples, so an interval can sit entirely
+        # above its point estimate (scaled ConvNeXt-T: 0.0124 vs [0.0146, 0.0455]).
+        ax2.vlines(x + off, lo, hi, color=INK_SECONDARY, linewidth=0.8)
+        ax2.hlines(np.r_[lo, hi], np.r_[x + off, x + off] - 0.05, np.r_[x + off, x + off] + 0.05,
+                   color=INK_SECONDARY, linewidth=0.8)
+        for b, v, top in zip(bars, vals, hi):
+            ax2.text(b.get_x() + b.get_width() / 2, top + 0.0015, f"{v:.3f}",
+                     ha="center", va="bottom", fontsize=5.5, color=INK)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(disp_names, fontsize=7, rotation=20, ha="right")
+    ax2.set_ylabel("ECE (10 bins)")
+    ax2.set_title("ECE with 95% bootstrap CI", fontsize=9)
+    ax2.set_ylim(0, 0.1)
+    ax2.spines[["top", "right"]].set_visible(False)
+    ax2.legend(fontsize=6.5, loc="upper left", frameon=False, ncol=2)
     fig.suptitle("Calibration: Reliability and Expected Calibration Error", fontsize=9, y=1.03)
     fig.tight_layout()
-    fig.savefig(OUTDIR / "Figure_6.pdf", bbox_inches="tight")
-    fig.savefig(OUTDIR / "Figure_6.png", dpi=300, bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_3.pdf", bbox_inches="tight")
+    fig.savefig(OUTDIR / "Figure_3.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
-    print("Wrote Figure_6.pdf/.png")
+    print("Wrote Figure_3.pdf/.png")
 
     print(f"\nAll figures written to {OUTDIR}")
 

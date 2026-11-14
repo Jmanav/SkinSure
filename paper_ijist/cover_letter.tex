@@ -1,0 +1,87 @@
+% Cover letter for the IJIST submission of main_revised.tex.
+% Compile to PDF (IJIST requires the cover letter as a PDF).
+% Every "VERIFY" must be resolved, and the VERIFY text removed, before upload.
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.8em}
+\pagestyle{empty}
+
+\begin{document}
+
+\today
+
+Prof.\ Mohamed L.\ Seghier\\
+Editor-in-Chief\\
+\textit{International Journal of Imaging Systems and Technology}
+% VERIFY: confirm the Editor-in-Chief on the IJIST website on the day of
+% submission (the checklist names Prof. Seghier, Khalifa University).
+
+Dear Prof.\ Seghier,
+
+We submit the manuscript \textit{``Beyond Accuracy: Ensemble Ranking and
+Post-hoc Calibration for Skin Disease Classification in Melanin-Rich
+Skin''} for consideration as a Research Article in the
+\textit{International Journal of Imaging Systems and Technology}.
+
+Computer-aided diagnosis of skin disease remains less reliable for
+melanin-rich skin, and ensemble classifiers proposed for dermatological
+screening are usually justified on accuracy alone. We assembled a
+five-class corpus of 6,655 images from five public sources and audited it
+for cross-split near-duplicates with perceptual hashing, which removed
+22.3\% of the original test set before any result was reported. On the
+resulting 565-image test set we evaluated three backbones
+(EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny) and all of their
+soft-voting combinations, on discrimination and on calibration, with
+paired bootstrap confidence intervals for every comparison.
+
+The equal-weight three-backbone ensemble achieved the highest macro-averaged
+area under the receiver operating characteristic curve (0.9813),
+significantly above each single backbone and two of the three two-backbone
+pairs, but it was not more accurate than its best member. The most accurate
+backbone had the highest calibration error before temperature scaling;
+however, at this test-set size, neither the calibration differences between
+configurations nor the reductions from temperature scaling were
+statistically significant. We report these null results explicitly and
+argue that calibration claims for dermatology ensembles need uncertainty
+estimates. We do not claim a new architecture: the contribution is a
+carefully de-duplicated evaluation of ranking quality and calibration, with
+paired uncertainty estimates, on a population for which such ensembles have
+not previously been assessed.
+
+We believe the manuscript fits the journal's scope in AI/ML for medical
+imaging, specifically classification, computer-aided diagnosis, and the
+benchmarking, reproducibility, and performance evaluation of imaging
+algorithms. The main text is approximately 4,000 words, with 9 figures and
+tables combined.
+% VERIFY: update the word count after the final edits.
+
+This manuscript is original, has not been published previously, and is not
+under consideration for publication elsewhere. All authors have approved the
+manuscript and agree with its submission. The authors declare no conflicts
+of interest.
+% VERIFY: all three sentences above must be confirmed by every author.
+[VERIFY: preprint statement, e.g. ``A preprint of this work is available at
+arXiv:XXXX.XXXXX.'' Delete this line if no preprint has been posted.]
+
+If the journal invites suggested reviewers, we propose:
+[VERIFY: 3--4 independent experts in dermatology AI or model calibration,
+with no co-authorship with any author in the past three years and none from
+our institution. Give name, affiliation, email, and expertise for each.]
+
+Thank you for considering our manuscript.
+
+Sincerely,
+
+Neha Katre\\
+% VERIFY: confirm Neha Katre is the corresponding author.
+Department of Information Technology\\
+Dwarkadas J.\ Sanghvi College of Engineering\\
+Bhaktivedanta Swami Marg, Vile Parle (W), Mumbai 400056, Maharashtra, India\\
+neha.medjoge@djsce.ac.in\\
+On behalf of all authors: Manav Jain, Dhruv Bhagchandani, Mohammed Ali
+Fatteh, Rohan Dhand, and Neha Katre
+
+\end{document}

@@ -1,0 +1,317 @@
+% =====================================================================
+%  Supporting Information S1 -- Architectural Details
+%  Companion to paper_ijist/main_revised.tex (IJIST submission).
+%
+%  Every setting below was checked against the code that produced the
+%  reported checkpoints (paper/experiments/04_convnext_retrain.ipynb,
+%  05_efficientnet_retrain.ipynb, 06_swin_retrain.ipynb), the inference
+%  modules src/models/{efficientnet,convnext,swin}.py, and timm 1.0.27
+%  (feature dimensions, head structure and feature dropout verified by
+%  instantiating each backbone with num_classes=0). Temperature scaling
+%  follows scripts/ijist_cheap_reruns.py.
+%  Standalone: compile with pdflatex (no custom class).
+% =====================================================================
+\documentclass[11pt]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\title{Supporting Information S1: Architectural Details\\[4pt]
+\large Beyond Accuracy: Ensemble Ranking and Post-hoc Calibration for Skin
+Disease Classification in Melanin-Rich Skin}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This document gives the per-layer formulation of the three
+backbones, the per-branch classification head, the fusion rule, the
+training objective and schedule, the data augmentation pipeline, and the
+temperature-scaling procedure summarized in the Materials and Methods
+section of the main text. The backbone architectures are standard and are
+used as published \cite{tan2019,liu2021swin,liu2022convnext}, through the
+\texttt{timm} library; they are restated here so that the full computation
+from input image to reported probability is specified in one place. Classes
+are indexed $k = 1,\dots,K$ with $K=5$ (basal cell carcinoma, eczema,
+keratosis, melanoma, tinea), and $b \in \{\mathrm{eff},\mathrm{swin},
+\mathrm{conv}\}$ indexes the EfficientNet-B1, Swin-Tiny and ConvNeXt-Tiny
+branches.
+
+% ---------------------------------------------------------------------
+\section*{S1.1 Input and data augmentation}
+
+Every image is converted to RGB and normalized with the ImageNet channel
+means $(0.485, 0.456, 0.406)$ and standard deviations $(0.229, 0.224,
+0.225)$. At validation and test time the image is resized directly to
+$224 \times 224$; no cropping is applied. During training the following
+transformations are applied in order:
+\begin{enumerate}
+\item resize to $256 \times 256$, then a random $224 \times 224$ crop;
+\item random horizontal and vertical flips (each with probability 0.5);
+\item random rotation by an angle drawn uniformly from $[-30^\circ, 30^\circ]$;
+\item color jitter (brightness 0.4, contrast 0.4, saturation 0.3, hue 0.1);
+\item random affine transform with translation up to 10\% of each image
+dimension, shear up to $10^\circ$ and scaling in $[0.85, 1.15]$;
+\item conversion to greyscale with probability 0.05;
+\item tensor conversion and ImageNet normalization;
+\item random erasing with probability 0.25, covering 2--20\% of the image
+area at an aspect ratio in $[0.3, 3.3]$.
+\end{enumerate}
+
+% ---------------------------------------------------------------------
+\section*{S1.2 Backbones}
+
+All three backbones are initialized from ImageNet-pretrained weights and
+used without their ImageNet classifiers (\texttt{num\_classes=0} in
+\texttt{timm}), so each returns a pooled feature vector $f_b$.
+Table~\ref{tab:backbones} summarizes them. Stochastic depth (drop-path)
+is applied to residual branches at the rates in the main text's
+hyperparameter table (0.15 for EfficientNet-B1, 0.2 for the other two).
+
+\begin{table}[h]
+\centering
+\caption{Backbone summary. Parameter counts are for the backbone without
+its ImageNet classifier, plus the five-class head of Section S1.3.}
+\label{tab:backbones}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Branch & \texttt{timm} identifier & Stage layout & $\dim f_b$ & Parameters \\
+\midrule
+EfficientNet-B1 & \texttt{efficientnet\_b1} & MBConv stages, compound scaling & 1280 & 6.84\,M \\
+Swin-Tiny & \texttt{swin\_tiny\_patch4\_window7\_224} & depths (2,2,6,2), window 7 & 768 & 27.72\,M \\
+ConvNeXt-Tiny & \texttt{convnext\_tiny} & depths (3,3,9,3) & 768 & 28.02\,M \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{EfficientNet-B1.}
+EfficientNet-B1 \cite{tan2019} is built from mobile inverted-bottleneck
+(MBConv) blocks. A block with input $U \in \mathbb{R}^{H \times W \times C}$
+first expands the channels with a $1 \times 1$ convolution (omitted when the
+expansion ratio is one), then applies a depthwise convolution with one
+$k \times k$ kernel per channel,
+\begin{equation}
+Y_{i,j,c} = \sum_{m}\sum_{n} K^{\mathrm{d}}_{m,n,c}\, U'_{i+m,\,j+n,\,c},
+\end{equation}
+where $U'$ is the expanded map, followed by squeeze-and-excitation channel
+gating and a $1 \times 1$ projection convolution that mixes channels and
+restores the block's output width. Each convolution is followed by batch
+normalization, and the expansion and depthwise convolutions by the SiLU
+activation. A residual connection (with stochastic depth) is added when the
+input and output shapes match. Factorizing a dense convolution into
+depthwise and pointwise stages reduces its cost by roughly a factor of the
+kernel area, which keeps the network narrow at high spatial resolution.
+
+Squeeze-and-excitation \cite{hu2018} summarizes each channel by global
+average pooling and learns a multiplicative gate over channels:
+\begin{equation}
+z_c = \frac{1}{HW}\sum_{i=1}^{H}\sum_{j=1}^{W} y_c(i,j), \qquad
+s = \sigma\!\left(W_2\, \phi(W_1 z)\right), \qquad \tilde{y}_c = s_c\, y_c,
+\end{equation}
+where $\sigma$ is the logistic sigmoid, $\phi$ is the SiLU activation used
+in EfficientNet (the original formulation uses ReLU), and $W_1$, $W_2$ form
+a bottleneck whose width is one quarter of the block's input channels. The
+final stage is a $1 \times 1$ convolution to 1280 channels with batch
+normalization and SiLU, followed by global average pooling, giving
+$f_{\mathrm{eff}} \in \mathbb{R}^{1280}$.
+
+\paragraph{Swin-Tiny.}
+Swin-Tiny \cite{liu2021swin} splits the image into non-overlapping
+$4 \times 4$ patches, embeds them linearly, and processes them in four
+stages (depths 2, 2, 6, 2; widths 96, 192, 384, 768), with patch merging
+between stages. Within each stage, self-attention is computed inside
+non-overlapping windows of $7 \times 7$ tokens:
+\begin{equation}
+\mathrm{Attention}(Q,K,V) = \mathrm{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d}} + B\right)V,
+\end{equation}
+where $Q$, $K$, $V$ are the query, key and value projections of the window's
+tokens, $d$ is the per-head dimension and $B$ is a learned relative position
+bias. Consecutive blocks alternate between regular (W-MSA) and shifted
+(SW-MSA) window partitions so that information crosses window boundaries:
+\begin{align}
+\hat{z}^{\,l} &= \mathrm{W\text{-}MSA}\!\left(\mathrm{LN}(z^{l-1})\right) + z^{l-1}, &
+z^{l} &= \mathrm{MLP}\!\left(\mathrm{LN}(\hat{z}^{\,l})\right) + \hat{z}^{\,l}, \\
+\hat{z}^{\,l+1} &= \mathrm{SW\text{-}MSA}\!\left(\mathrm{LN}(z^{l})\right) + z^{l}, &
+z^{l+1} &= \mathrm{MLP}\!\left(\mathrm{LN}(\hat{z}^{\,l+1})\right) + \hat{z}^{\,l+1},
+\end{align}
+where LN is layer normalization and MLP is a two-layer perceptron with GELU
+activation. The final token map is layer-normalized and averaged over
+tokens, giving $f_{\mathrm{swin}} \in \mathbb{R}^{768}$.
+
+\paragraph{ConvNeXt-Tiny.}
+ConvNeXt-Tiny \cite{liu2022convnext} uses a $4 \times 4$, stride-4
+convolutional stem and four stages (depths 3, 3, 9, 3; widths 96, 192, 384,
+768) of inverted-bottleneck residual blocks,
+\begin{equation}
+y = x + \gamma \odot W_{p2}\,\mathrm{GELU}\!\left(W_{p1}\,
+\mathrm{LN}\!\left(\mathrm{DWConv}_{7\times7}(x)\right)\right),
+\end{equation}
+where $\mathrm{DWConv}_{7\times7}$ is a $7 \times 7$ depthwise convolution,
+$W_{p1}$ expands the channels fourfold, $W_{p2}$ projects them back, and
+$\gamma$ is a learned per-channel layer scale. The final feature map is
+globally average-pooled and layer-normalized, giving
+$f_{\mathrm{conv}} \in \mathbb{R}^{768}$.
+
+% ---------------------------------------------------------------------
+\section*{S1.3 Per-branch classification head}
+
+Each branch has its own head; there is no shared head, fusion network or
+learned projection. With dropout rate $\rho_b$ ($\rho = 0.35$ for
+EfficientNet-B1 and $0.4$ for Swin-Tiny and ConvNeXt-Tiny), the logits are
+\begin{equation}
+z_b = W_{2}\,\mathrm{Drop}_{\rho_b/2}\!\Big(\mathrm{GELU}\big(W_{1}\,
+\mathrm{Drop}_{\rho_b}\!\left(\mathrm{LN}(\tilde{f}_b)\right) + c_{1}\big)\Big) + c_{2},
+\qquad W_1 \in \mathbb{R}^{256 \times \dim f_b},\; W_2 \in \mathbb{R}^{5 \times 256},
+\end{equation}
+where $\tilde{f}_b = \mathrm{Drop}_{\rho_b}(f_b)$: \texttt{timm} applies its
+own feature dropout at the same rate to the pooled vector during training
+(the backbone's \texttt{drop\_rate} argument), so in training the pooled
+features pass through dropout at rate $\rho_b$ twice and the hidden layer at
+rate $\rho_b/2$. All dropout is disabled at inference. The branch
+probabilities are $p_{b,k} = \exp(z_{b,k}) / \sum_{j=1}^{K} \exp(z_{b,j})$.
+
+% ---------------------------------------------------------------------
+\section*{S1.4 Decision-level fusion}
+
+The reported ensemble averages the three branch distributions with equal
+weights,
+\begin{equation}
+p_k = \frac{1}{3}\sum_{b} p_{b,k}, \qquad \hat{y} = \arg\max_k p_k ,
+\end{equation}
+and a two-backbone configuration averages its two members in the same way.
+The agreement score returned with each prediction is the fraction of
+branches whose own top-1 class equals $\hat{y}$; it takes values in
+$\{0, \tfrac{1}{3}, \tfrac{2}{3}, 1\}$ (zero is possible when the averaged
+winner is no single branch's top-1 class).
+
+% ---------------------------------------------------------------------
+\section*{S1.5 Training objective and schedule}
+
+\paragraph{Class-balanced sampling.}
+Mini-batches are drawn with replacement by a weighted random sampler that
+gives every training image of class $k$ the weight $1/n_k$, where $n_k$ is
+the number of training images of class $k$ (968, 1,072, 977, 1,197 and 966
+for basal cell carcinoma, eczema, keratosis, melanoma and tinea). Each
+class therefore contributes about one fifth of every epoch's samples. The
+sampler applies no clinical boosts.
+
+\paragraph{Loss weights.}
+The loss uses separate class weights: inverse square-root frequency,
+normalized, multiplied by clinical boosts $\beta_k$, and renormalized,
+\begin{equation}
+w_k = \frac{\beta_k\, n_k^{-1/2} \big/ \sum_j n_j^{-1/2}}
+{\sum_{l} \beta_l\, n_l^{-1/2} \big/ \sum_j n_j^{-1/2}}
+= \frac{\beta_k\, n_k^{-1/2}}{\sum_l \beta_l\, n_l^{-1/2}},
+\end{equation}
+with $\beta = 2$ for melanoma and basal cell carcinoma, 3 for tinea, 1.5
+for eczema and 1 for keratosis. The resulting weights are 0.2169 (basal
+cell carcinoma), 0.1546 (eczema), 0.1079 (keratosis), 0.1950 (melanoma) and
+0.3256 (tinea); keratosis receives the lowest weight.
+
+\paragraph{Label-smoothed weighted cross-entropy.}
+With smoothing $\varepsilon$ (0.1 for EfficientNet-B1, 0.15 for the other
+two), the per-image loss for an image with label $y_i$ and predicted
+distribution $p_i$ is
+\begin{equation}
+\ell_i = -\sum_{k=1}^{K} w_k\, q_{i,k} \log p_{i,k}, \qquad
+q_{i,k} = (1-\varepsilon)\,\mathbb{1}[k = y_i] + \frac{\varepsilon}{K},
+\end{equation}
+and the mini-batch loss is $\mathcal{L} = \sum_i \ell_i / \sum_i w_{y_i}$
+(the PyTorch \texttt{CrossEntropyLoss} definition with class weights and
+label smoothing).
+
+\paragraph{Optimizer.}
+Parameters are updated with AdamW \cite{loshchilov2019}, in which weight
+decay is decoupled from the adaptive gradient step:
+\begin{equation}
+\theta_t = \theta_{t-1} - \eta_t\left(\frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \delta}
++ \lambda\,\theta_{t-1}\right),
+\end{equation}
+where $\hat{m}_t$ and $\hat{v}_t$ are the bias-corrected first and second
+moment estimates, $\lambda$ is the weight decay ($2 \times 10^{-4}$ for
+EfficientNet-B1, $3 \times 10^{-4}$ for the other two) and $\delta$ is a
+small constant. Two parameter groups are used: the head at the base
+learning rate $\eta^{\mathrm{head}}$ ($2 \times 10^{-4}$ for EfficientNet-B1
+and ConvNeXt-Tiny, $1 \times 10^{-4}$ for Swin-Tiny) and the backbone at
+$0.1\,\eta^{\mathrm{head}}$. Gradients are clipped to a global norm of 1.0.
+Mixed precision was used on GPU; the EfficientNet-B1 run executed on CPU in
+full precision.
+
+\paragraph{Schedule.}
+The learning rate is set once per epoch $e = 0, 1, \dots$ by the multiplier
+\begin{equation}
+\mu(e) =
+\begin{cases}
+\dfrac{e+1}{E_{\mathrm{w}}}, & e < E_{\mathrm{w}},\\[8pt]
+\dfrac{1}{2}\left(1 + \cos\dfrac{\pi\,(e - E_{\mathrm{w}})}{E_{\max} - E_{\mathrm{w}}}\right), & e \geq E_{\mathrm{w}},
+\end{cases}
+\end{equation}
+applied to both parameter groups, where $E_{\mathrm{w}}$ is the number of
+warmup epochs (3, 3 and 5 for EfficientNet-B1, ConvNeXt-Tiny and Swin-Tiny)
+and $E_{\max}$ the maximum number of epochs (30, 40 and 30). For the first
+$F$ epochs (6, 3 and 8) the backbone is frozen and only the head trains;
+the backbone is then unfrozen, the optimizer is rebuilt with the two
+parameter groups, and the schedule continues from the current epoch.
+
+\paragraph{Checkpoint selection and early stopping.}
+After every epoch the validation set is scored with
+\begin{equation}
+S = 0.4\,\mathrm{Sens}_{\mathrm{mel}} + 0.3\,\mathrm{Sens}_{\mathrm{bcc}} + 0.3\,\mathrm{Acc}_{\mathrm{val}},
+\end{equation}
+where $\mathrm{Sens}$ is per-class recall. The weights are saved whenever
+$S$ strictly exceeds its best previous value, and training stops after
+$P$ consecutive epochs without such an improvement ($P = 6$, 10 and 5 for
+EfficientNet-B1, ConvNeXt-Tiny and Swin-Tiny). The saved weights are those
+of the best-$S$ epoch, not the last epoch. All runs used random seed 42.
+
+% ---------------------------------------------------------------------
+\section*{S1.6 Temperature scaling}
+
+For a configuration with averaged probabilities $p_i$ (a single branch, or
+the equal-weight average of two or three branches), the temperature-scaled
+probabilities are
+\begin{equation}
+p^{(T)}_{i,k} = \frac{\exp\!\left(\log p_{i,k} / T\right)}
+{\sum_{j=1}^{K} \exp\!\left(\log p_{i,j} / T\right)} .
+\end{equation}
+For a single branch, $\log p_{i,k}$ differs from the logit $z_{i,k}$ only by
+a per-image constant, so this is standard temperature scaling of logits; for
+an ensemble it rescales the log of the averaged distribution. One scalar
+$T$ is fitted per configuration on the 548-image de-duplicated validation
+set by minimizing the negative log-likelihood
+$-\frac{1}{n}\sum_i \log p^{(T)}_{i,y_i}$ with a golden-section search over
+$T \in [0.25, 10]$ (60 iterations), and is then applied unchanged to the
+test set. Because $x \mapsto x/T$ is strictly increasing for $T > 0$, the
+ranking of classes within each image is unchanged, so every argmax
+prediction, and hence accuracy, is identical before and after scaling.
+
+% ---------------------------------------------------------------------
+\begin{thebibliography}{9}
+\bibitem{tan2019}
+Tan, M., Le, Q.V.: EfficientNet: Rethinking model scaling for convolutional
+neural networks. In: Proceedings of the 36th International Conference on
+Machine Learning (ICML), pp. 6105--6114 (2019)
+
+\bibitem{hu2018}
+Hu, J., Shen, L., Sun, G.: Squeeze-and-excitation networks. In: Proceedings
+of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR),
+pp. 7132--7141 (2018)
+
+\bibitem{liu2021swin}
+Liu, Z., Lin, Y., Cao, Y., Hu, H., Wei, Y., Zhang, Z., Lin, S., Guo, B.:
+Swin Transformer: Hierarchical vision transformer using shifted windows.
+In: Proceedings of the IEEE/CVF International Conference on Computer Vision
+(ICCV), pp. 10012--10022 (2021)
+
+\bibitem{liu2022convnext}
+Liu, Z., Mao, H., Wu, C.-Y., Feichtenhofer, C., Darrell, T., Xie, S.: A
+ConvNet for the 2020s. In: Proceedings of the IEEE/CVF Conference on
+Computer Vision and Pattern Recognition (CVPR), pp. 11976--11986 (2022)
+
+\bibitem{loshchilov2019}
+Loshchilov, I., Hutter, F.: Decoupled weight decay regularization. In:
+International Conference on Learning Representations (ICLR) (2019)
+\end{thebibliography}
+
+\end{document}
