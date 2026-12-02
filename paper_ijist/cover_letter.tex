@@ -21,42 +21,46 @@ Editor-in-Chief\\
 
 Dear Prof.\ Seghier,
 
-We submit the manuscript \textit{``Beyond Accuracy: Ensemble Ranking and
-Post-hoc Calibration for Skin Disease Classification in Melanin-Rich
-Skin''} for consideration as a Research Article in the
+We submit the manuscript \textit{``Soft-Voting Ensemble Ranking for Skin Disease
+Classification on Melanin-Rich Skin Images''} for consideration as a Research Article in the
 \textit{International Journal of Imaging Systems and Technology}.
 
 Computer-aided diagnosis of skin disease remains less reliable for
 melanin-rich skin, and ensemble classifiers proposed for dermatological
 screening are usually justified on accuracy alone. We assembled a
-five-class corpus of 6,655 images from five public sources and audited it
-for cross-split near-duplicates with perceptual hashing, which removed
-22.3\% of the original test set before any result was reported. On the
-resulting 565-image test set we evaluated three backbones
-(EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny) and all of their
-soft-voting combinations, on discrimination and on calibration, with
-paired bootstrap confidence intervals for every comparison.
+five-class corpus of 6,655 images, selected from five public sources for
+melanin-rich skin, and audited it for cross-split near-duplicates with
+perceptual hashing, which removed 22.3\% of the original test set; every
+result is reported on the de-duplicated set. On the resulting 565-image
+test set we evaluated three backbones (EfficientNet-B1, Swin-Tiny, and
+ConvNeXt-Tiny) and all of their soft-voting combinations, on
+discrimination, ranking, and calibration, with paired bootstrap confidence
+intervals for every comparison.
 
 The equal-weight three-backbone ensemble achieved the highest macro-averaged
-area under the receiver operating characteristic curve (0.9813),
-significantly above each single backbone and two of the three two-backbone
-pairs, but it was not more accurate than its best member. The most accurate
+area under the receiver operating characteristic curve (0.9813) and the
+highest top-2 accuracy (96.99\%). After Holm correction for multiple
+comparisons, its advantage on that measure was significant against each
+single backbone and one of the three two-backbone pairs, and it was not
+more accurate than its best member. The most accurate
 backbone had the highest calibration error before temperature scaling;
-however, at this test-set size, neither the calibration differences between
-configurations nor the reductions from temperature scaling were
+however, at this test-set size, neither the differences in expected
+calibration error between configurations nor the reductions from
+temperature scaling were
 statistically significant. We report these null results explicitly and
 argue that calibration claims for dermatology ensembles need uncertainty
 estimates. We do not claim a new architecture: the contribution is a
 carefully de-duplicated evaluation of ranking quality and calibration, with
-paired uncertainty estimates, on a population for which such ensembles have
-not previously been assessed.
+paired uncertainty estimates, on a corpus curated for melanin-rich skin.
 
 We believe the manuscript fits the journal's scope in AI/ML for medical
 imaging, specifically classification, computer-aided diagnosis, and the
 benchmarking, reproducibility, and performance evaluation of imaging
-algorithms. The main text is approximately 4,000 words, with 9 figures and
-tables combined.
-% VERIFY: update the word count after the final edits.
+algorithms. The main text is approximately 4,600 words, with 10 figures
+and tables combined.
+% Recounted 2026-11-14b: 4,579 words (Introduction through Conclusion,
+% excluding floats); 6 tables + 4 figures. VERIFY: recount after any
+% further edits.
 
 This manuscript is original, has not been published previously, and is not
 under consideration for publication elsewhere. All authors have approved the

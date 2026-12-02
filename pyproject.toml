@@ -8,6 +8,7 @@ version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
     "torch",
+    "torchvision",
     "timm",
     "pillow",
     "numpy",
@@ -23,13 +24,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-socket", "ruff", "httpx"]
+dev = ["pytest", "pytest-socket", "ruff", "httpx", "matplotlib"]
 federated = ["flwr[simulation]>=1.12", "scikit-learn"]
 # Tracing is OPTIONAL on purpose: a clinical API must boot and serve without a telemetry
 # stack installed, and src/observability/tracing.py degrades to a no-op when these are
 # absent (verified by test, and by importing it with opentelemetry blocked).
 # Pinned exactly because every gen_ai.* attribute is at semconv stability "Development":
 # names may be renamed or removed in any minor release with no deprecation period.
+rag = [
+    "chromadb",
+    "sentence-transformers",
+]
 observability = [
     "opentelemetry-api==1.45.2",
     "opentelemetry-sdk==1.45.2",

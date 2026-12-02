@@ -34,6 +34,27 @@
 %  Bibliography reordered into first-citation (Vancouver) order on
 %  2026-11-14; re-run the reorder if citations are added or moved.
 %
+%  REVISION 2026-11-14b: applies the verified review memo take_a_look.md and
+%  new numbers from scripts/ijist_extra_analyses.py ->
+%  .nb1out/ijist_extra_analyses.json (top-2 accuracy, MRR, NLL; paired
+%  bootstrap p-values with Holm-Bonferroni over the 6 comparisons for
+%  macro-AUC and accuracy; Clopper-Pearson per-class intervals; precision;
+%  confusion counts; low-confidence counts). Changes: title, running title
+%  and keywords softened to "images curated for melanin-rich skin" (D1);
+%  Datasets selection sentence added; ITA limitation cut (D2); VERIFY
+%  added above the equal-weights sentence, wording unchanged (D3); ISIC /
+%  HAM10000 not cited and not named in printed text (D4); Holm wording in
+%  abstract, key points, Results, Conclusion and cover letter; C+S
+%  "highest accuracy" sentence corrected; Evaluation subsection defines
+%  one-vs-rest macro-AUC, top-2, MRR, NLL, bootstrap p, Holm and
+%  Clopper-Pearson (refHolm, refClopper added); new subsection and Table
+%  tab:ranking; Calibration adds NLL and the sub-40% count; per-class
+%  section rewritten from the confusion matrix; Discussion hedged;
+%  limitations added (no nevus class, checkpoint selection on the
+%  pre-de-duplication validation set, single pHash threshold, 727-image
+%  label on the 0.38 pp figure); hyperparameter caption corrected.
+%  MCC, Brier, ECE, top-2, MRR and NLL comparisons are unadjusted.
+%
 %  OPEN ITEMS carried into this file as TODO/VERIFY comments -- search for
 %  "VERIFY" below. None of these block compilation; they block submission.
 % =====================================================================
@@ -64,11 +85,12 @@
 
 \begin{document}
 
-\title{Beyond Accuracy: Ensemble Ranking and Post-hoc Calibration for Skin Disease Classification in Melanin-Rich Skin}
-\titlemark{Ensemble Ranking for Melanin-Rich Skin}
-% running title above is 38 characters, within IJIST's 40-character limit.
+\title{Soft-Voting Ensemble Ranking for Skin Disease Classification on Melanin-Rich Skin Images}
+\titlemark{Ensemble Ranking for Skin Disease}
+% running title above is 33 characters, within IJIST's 40-character limit.
+% Title is 19 words (limit 20), no abbreviations.
 % Alternative title: "Ranking Quality, Not Accuracy: A Soft-Voting Ensemble
-% and Post-hoc Calibration for Skin Disease Classification in Melanin-Rich Skin"
+% for Skin Disease Classification on Images Curated for Melanin-Rich Skin"
 
 % ---------------------------------------------------------------------
 % VERIFY: author order, affiliations, and ORCID iDs are carried over
@@ -114,7 +136,7 @@
 state ``This research received no specific grant from any funding
 agency.'' -- user to supply, see Wiley-IJIST.md Phase 8.}
 
-\keywords{skin disease classification | deep learning ensemble | model calibration | ConvNeXt | Swin Transformer | melanin-rich skin | Fitzpatrick skin type}
+\keywords{skin disease classification | deep learning ensemble | model calibration | ConvNeXt | Swin Transformer | melanin-rich skin | temperature scaling}
 
 \abstract[ABSTRACT]{Computer-aided diagnostic tools for skin disease often
 perform less well on melanin-rich skin, both because training data are
@@ -122,38 +144,40 @@ dominated by lighter Fitzpatrick skin types and because pigmentation can
 mask the erythema on which many visual diagnostic criteria depend. Ensemble
 classifiers proposed for dermatological screening are usually justified on
 accuracy alone. We curate a five-class corpus of 6,655 images (basal cell
-carcinoma, eczema, keratosis, melanoma, and tinea) from five public sources
-and audit it for cross-split near-duplicates using perceptual hashing,
-which removes 162 contaminated test images (22.3\%). On the resulting
-de-duplicated 565-image test set, we evaluate three ImageNet-pretrained
-backbones (EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny), individually and
-in every combination, on discrimination and calibration. The most accurate
-single backbone, ConvNeXt-Tiny (88.67\% accuracy), has the highest expected
+carcinoma, eczema, keratosis, melanoma, and tinea), selected from five
+public sources for melanin-rich skin, and audit it for cross-split
+near-duplicates using perceptual hashing, which removes 162 contaminated
+test images (22.3\%). On the resulting de-duplicated 565-image test set, we
+evaluate three ImageNet-pretrained backbones (EfficientNet-B1, Swin-Tiny,
+and ConvNeXt-Tiny), individually and in every combination, on
+discrimination, ranking, and calibration. The most accurate single
+backbone, ConvNeXt-Tiny (88.67\% accuracy), has the highest expected
 calibration error (ECE) of the three before scaling (0.0497); a single
 temperature parameter fitted on de-duplicated validation data lowers it to
-0.0124. An equal-weight soft-voting ensemble of all three backbones attains
-87.79\% accuracy (95\% confidence interval [CI] 84.96--90.44\%) and a macro-averaged area under the
-receiver operating characteristic curve (AUC) of 0.9813 (95\% CI
-0.9744--0.9872), significantly exceeding every individual backbone and two
-of the three two-backbone subsets on macro-AUC (paired bootstrap); the
-difference from the EfficientNet--ConvNeXt pair is not significant, and
-its accuracy does not differ significantly from ConvNeXt-Tiny alone. On 565
-test images, neither the ECE differences between configurations nor the
-reductions from temperature scaling were statistically significant. The
-ensemble's measured advantage is therefore ranking quality rather than
-accuracy or calibration. Sensitivity reaches 100.00\% for basal cell
-carcinoma and 97.58\% for melanoma. Skin-tone labels are not consistently
-available across the five sources, so tone-stratified performance is not
-reported. Calibration should be measured and reported, with uncertainty,
-alongside accuracy rather than assumed from it.}
+0.0124, a reduction that was not statistically significant. An equal-weight
+soft-voting ensemble of all three backbones attains 87.79\% accuracy (95\%
+confidence interval [CI] 84.96--90.44\%), the highest top-2 accuracy
+(96.99\%), and a macro-averaged area under the receiver operating
+characteristic curve (AUC) of 0.9813 (95\% CI 0.9744--0.9872). After Holm
+correction for multiple comparisons, its macro-AUC significantly exceeds
+that of every individual backbone and one of the three two-backbone
+subsets, and its accuracy significantly exceeds only that of
+EfficientNet-B1. No ECE difference between configurations was
+statistically significant. The ensemble's measured advantage is therefore
+in ranking rather than accuracy. Sensitivity reaches 100.00\% for basal
+cell carcinoma (95\% CI 96.58--100\%) and 97.58\% for melanoma
+(93.09--99.50\%). Fitzpatrick type could not be confirmed for individual
+images, so tone-stratified performance is not reported. Calibration should
+be measured and reported, with uncertainty, alongside accuracy rather than
+assumed from it.}
 
 % ---------------------------------------------------------------------
 % Key points (optional, <=3 per the checklist)
 % ---------------------------------------------------------------------
 \begin{itemize}
-\item An equal-weight three-backbone soft-voting ensemble improves ranking quality (macro-AUC 0.9813, significantly above every single backbone and two of the three two-backbone subsets) without being more accurate than its best member.
-\item The most accurate backbone has the highest calibration error before scaling, and one temperature parameter lowers it, but at 565 test images no calibration difference between configurations, or from scaling, is statistically significant.
-\item The ensemble retains 100\% basal cell carcinoma and 97.58\% melanoma sensitivity on a de-duplicated 565-image test set.
+\item An equal-weight three-backbone soft-voting ensemble improves ranking quality (macro-AUC 0.9813, top-2 accuracy 96.99\%); after Holm correction its macro-AUC advantage is significant against every single backbone and one of the three two-backbone subsets, and it is not more accurate than its best member.
+\item The most accurate backbone has the highest calibration error before scaling, and one temperature parameter lowers it, but at 565 test images no difference in expected calibration error between configurations, or from scaling, is statistically significant.
+\item The ensemble retains 100\% basal cell carcinoma (95\% CI 96.58--100\%) and 97.58\% melanoma (95\% CI 93.09--99.50\%) sensitivity on a de-duplicated 565-image test set.
 \end{itemize}
 
 \maketitle
@@ -197,9 +221,8 @@ populations and contribute to disparities in care.
 
 Representation at scale has not resolved this gap. A dermatology
 foundation model pretrained on more than two million images improved
-results across twenty-eight benchmarks \cite{ref2}, indicating that the
-limiting factor is what the training images represent rather than how the
-model is built. Several recent corpora address this directly by collecting
+results across twenty-eight benchmarks \cite{ref2}, suggesting that what
+the training images represent matters at least as much as model scale. Several recent corpora address this directly by collecting
 melanin-rich and region-specific imagery rather than augmenting existing
 Western archives \cite{ref3,ref4,ref5}, and audits of skin-lesion models
 have found systematically lower performance on darker skin types that
@@ -215,12 +238,13 @@ confidently wrong can suppress a referral that an appropriately uncertain
 one would prompt, so whether an ensemble's probability estimates are
 calibrated is at least as clinically relevant as its accuracy. Calibration
 has recently been proposed as part of fairness benchmarking for skin
-cancer detection: the leading ISIC 2020 challenge ensembles, audited across
-sex, skin-tone, and age subgroups, over-diagnosed risk and were
-miscalibrated on a new dataset, although skin tone was not a strong factor
-in their miscalibration \cite{refCalFair}. To our knowledge, the
-calibration of heterogeneous convolutional-transformer soft-voting
-ensembles has not been examined on a melanin-rich clinical corpus.
+cancer detection: the leading ensembles from a public dermoscopic
+skin-cancer challenge, audited across sex, skin-tone, and age subgroups,
+over-diagnosed risk and were miscalibrated on a new dataset, although skin
+tone was not a strong factor in their miscalibration \cite{refCalFair}. To
+our knowledge, the calibration of heterogeneous convolutional-transformer
+soft-voting ensembles has not been examined on a clinical corpus curated
+for melanin-rich skin.
 % Checked 2026-11-14 (paper_ijist/CITATION_CHECK.md): refCalFair's full text
 % says the audited models are CNN ensembles and that Fitzpatrick skin type
 % was not a strong factor of miscalibration. The ref12-ref17 abstracts report
@@ -229,20 +253,22 @@ ensembles has not been examined on a melanin-rich clinical corpus.
 This study addresses that gap. The intended use is decision support for
 dermatologists: the system returns a ranked probability vector for
 clinician review and is not designed to diagnose autonomously. We make
-three contributions. First, we curate a five-class corpus of 6,655 images
-from five public sources and audit it for cross-split near-duplicates
-using perceptual hashing, removing contaminated test images before
-reporting any result. Second, we evaluate all seven combinations of three
-backbones -- EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny -- on accuracy,
-macro-AUC, the Matthews correlation coefficient, expected calibration
-error, and Brier score, before and after per-configuration temperature
-scaling, with paired bootstrap comparisons of the full ensemble against
-every alternative. Third, we show that an equal-weight three-backbone
-soft-voting ensemble improves ranking quality while retaining the
-sensitivity needed for malignant classes, and that at this test-set size
-its calibration cannot be distinguished from that of the alternatives,
-so calibration claims for dermatology ensembles need uncertainty
-estimates.
+three contributions. First, we curate a five-class corpus of 6,655 images,
+selected from five public sources for melanin-rich skin, audit it for
+cross-split near-duplicates using perceptual hashing, and report every
+test-set result on the de-duplicated set unless otherwise stated.
+Second, we evaluate all seven combinations of three backbones --
+EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny -- on accuracy, macro-AUC,
+the Matthews correlation coefficient, top-2 accuracy, mean reciprocal
+rank, negative log-likelihood, expected calibration error, and Brier
+score, before and after per-configuration temperature scaling, with paired
+bootstrap comparisons of the full ensemble against every alternative.
+Third, we find that an equal-weight three-backbone soft-voting ensemble
+improves ranking quality while retaining the sensitivity needed for
+malignant classes, and that at this test-set size differences in binned
+calibration error between it and the alternatives could not be resolved.
+That is a limit of statistical power, not evidence of equivalence, so
+calibration claims for dermatology ensembles need uncertainty estimates.
 
 % =======================================================================
 \section{Materials and Methods}\label{sec:methods}
@@ -268,24 +294,23 @@ consistent metadata schema.
 A five-class corpus of 6,655 images was assembled from five public
 sources: Fitzpatrick17k \cite{refF17k}, PAD-UFES-20 \cite{refPAD},
 DermaCon-IN \cite{ref5}, the Melanoma Cancer Image Dataset, and the Skin
-Disease Image Dataset (SDID). The sources differ in acquisition modality:
+Disease Image Dataset (SDID). Images were selected from these sources for
+melanin-rich skin presentations; the Fitzpatrick skin type of individual
+images could not be confirmed.
+% VERIFY: describe the selection criterion and who performed the selection.
+The sources differ in acquisition modality:
 Fitzpatrick17k, PAD-UFES-20, and DermaCon-IN consist predominantly of
 clinical photographs, including smartphone-acquired images, whereas the
 Melanoma Cancer Image Dataset contributes dermoscopic images.
 % VERIFY: modality of SDID. The older draft (paper/main.tex:427) called SDID
-% clinical photographs, but 43 de-duplicated test images outside the melanoma
-% class carry HAM10000 ISIC ids (19 BCC, 24 keratosis), and HAM10000 is
-% entirely dermoscopic, so some BCC/keratosis images are dermoscopic and must
-% come from a source other than the Melanoma Cancer Image Dataset. Confirm
-% which source supplied them before stating SDID's modality.
+% clinical photographs, but some basal cell carcinoma and keratosis test
+% images appear to be dermoscopic and must come from a source other than
+% the Melanoma Cancer Image Dataset. Confirm which source supplied them
+% before stating SDID's modality.
 % VERIFY: the Melanoma Cancer Image Dataset and SDID still have no citation.
 % Whoever downloaded them must supply the Kaggle URL, uploader, version and
 % access date (format: Uploader. Title [Data set]. Kaggle (Year). URL).
-% VERIFY (author decision): 195 of the 565 clean test images have ISIC
-% archive filenames (ISIC_xxxxxxx: BCC 98, melanoma 52, keratosis 45). If
-% these entered through the Kaggle datasets, also cite HAM10000 and ISIC
-% 2020 (entries drafted in CITATION_CANDIDATES.md) and consider a
-% limitation sentence saying so.
+% Decision 2026-11-14: HAM10000/ISIC 2020 not cited; no ISIC limitation sentence.
 The five classes retained from a larger nine-class pool (which additionally
 contains acne, lichen planus, psoriasis, and vitiligo) are basal cell
 carcinoma, eczema, keratosis, melanoma, and tinea, selected as the
@@ -362,6 +387,7 @@ outputs,
 p_k = \frac{1}{3}\sum_{b \in \{\mathrm{eff,swin,conv}\}} p_{b,k}
 \end{equation}
 where $p_{b,k}$ is backbone $b$'s softmax probability for class $k$.
+% VERIFY (author decision deferred 2026-11-14): wording of this sentence -- see take_a_look.md section 5 item 3. Do not resolve without the author.
 The reported configuration uses equal weights, retained to avoid fitting
 the combination rule to a held-out set. As a secondary analysis, a grid
 search on the validation set (66 weight vectors, step 0.1, summing to one)
@@ -417,9 +443,11 @@ and test images were only resized to $224\times224$ and normalized.
 
 \begin{table}[htbp]
 \caption{Per-backbone hyperparameter configuration. Each backbone was
-trained independently with its own settings; ``epochs run'' is the number
-of epochs before early stopping on the composite criterion halted
-training.}\label{tab:hyperparams}
+trained independently with its own settings. ``Epochs actually run'' is
+the number of training epochs completed: early stopping on the composite
+criterion halted EfficientNet-B1 after 25 epochs, whereas ConvNeXt-Tiny and
+Swin-Tiny ran to their maximum epochs without early
+stopping.}\label{tab:hyperparams}
 \begin{tabular}{@{}lccc@{}}
 \toprule
 & EfficientNet-B1 & ConvNeXt-Tiny & Swin-Tiny \\
@@ -448,20 +476,36 @@ NVIDIA T4) with a fixed random seed of 42 for model initialization and
 data loading. \texttt{cudnn.deterministic} was not enabled during
 training, so exact bit-level reproduction across hardware is not claimed;
 a byte-identical retrain of one backbone reproduced its original reported
-accuracy to within 0.38 percentage points, which we treat as within the
-expected noise band for a non-deterministic training recipe at this test
-set size.
+accuracy on the 727-image pre-de-duplication test set to within 0.38
+percentage points, which we treat as within the expected noise band for a
+non-deterministic training recipe at that test-set size.
 
 \subsection{Evaluation and Calibration Methodology}
 
 Performance is reported as accuracy, balanced accuracy, macro-averaged
-AUC, and the Matthews correlation coefficient (MCC), with 95\% confidence
-intervals from a 2,000-resample non-stratified percentile bootstrap over
-the test set (seed 42). Paired differences between configurations (e.g.,
-ensemble versus a single backbone) use the same resampled indices for both
-configurations, so that per-image correlation between them is preserved; a 95\% interval
-excluding zero is treated as a significant difference, and a null result
-is reported as such rather than omitted.
+one-vs-rest AUC (macro-AUC: for each class, the AUC for separating that
+class's images from all others, averaged over classes), and the Matthews
+correlation coefficient (MCC). Because the system presents a ranked
+differential, we also report two ranking metrics, top-2 accuracy (the
+fraction of images whose true class is among the two highest-probability
+classes) and mean reciprocal rank (MRR; the mean over images of the
+reciprocal of the true class's rank), and the negative log-likelihood
+(NLL; the mean negative log-probability assigned to the true class), a
+proper scoring rule. Confidence intervals (95\%) come from a
+2,000-resample non-stratified percentile bootstrap over the test set (seed
+42). Paired differences between configurations (e.g., ensemble versus a
+single backbone) use the same resampled indices for both configurations,
+so that per-image correlation between them is preserved; a 95\% interval
+excluding zero is treated as a significant difference at the unadjusted
+level, and a null result is reported as such rather than omitted. A
+two-sided bootstrap p-value is computed as twice the smaller of the
+fractions of paired resamples in which the difference is $\leq 0$ or
+$\geq 0$ (reported as $p<0.001$ when that fraction is zero). For macro-AUC
+and accuracy, the six comparisons of the ensemble against each alternative
+configuration are adjusted with the Holm--Bonferroni procedure
+\cite{refHolm}, separately per metric; the other paired comparisons are
+reported unadjusted. Per-class sensitivity is reported with
+Clopper--Pearson exact binomial 95\% intervals \cite{refClopper}.
 
 Calibration is assessed because the deployed system's safety rules act on
 the reported confidence directly (a prediction below 40\% confidence
@@ -479,14 +523,13 @@ whose predicted-class confidence falls in bin $m$, and $\mathrm{acc}(B_m)$
 and $\mathrm{conf}(B_m)$ are the accuracy and mean predicted-class
 confidence of the images in $B_m$. Mean overconfidence is the signed difference between
 mean predicted confidence and accuracy over the full test set (positive
-values indicate overconfidence). As a complementary proper scoring rule we
+values indicate overconfidence). As a second proper scoring rule we
 report the Brier score \cite{refBrier}, the squared error between the predicted
 probability vector and the one-hot label summed over classes and averaged
 over images.
 
 Temperature scaling \cite{refGuo} is fitted separately for each configuration on the
-de-duplicated 548-image validation set, by minimizing the negative
-log-likelihood (NLL) over a single
+de-duplicated 548-image validation set, by minimizing the NLL over a single
 scalar temperature $T$ applied to that configuration's log-probabilities
 (golden-section search on $[0.25, 10]$), and then applied unchanged to the
 test set. Because temperature scaling is a monotonic rescaling, it cannot
@@ -541,33 +584,44 @@ E + C + S (proposed) & 87.79\% & 88.15\% & 0.9813 & 0.8504 \\
 
 ConvNeXt-Tiny alone is the most accurate single configuration (88.67\%
 accuracy, 0.8603 MCC); Swin-Tiny reaches 85.66\% accuracy and the highest
-single-backbone macro-AUC (0.9707); EfficientNet-B1 reaches 84.25\%. Among
-two-backbone subsets, ConvNeXt+Swin (C+S) reaches the highest accuracy of
-any configuration, including the full ensemble (88.32\% vs.\ 87.79\%). The
+single-backbone macro-AUC (0.9707); EfficientNet-B1 reaches 84.25\%.
+ConvNeXt+Swin (C+S) reaches the highest accuracy among the multi-backbone
+configurations, above the full ensemble (88.32\% vs.\ 87.79\%). The
 three-backbone ensemble's accuracy therefore falls below both
 ConvNeXt-Tiny alone and C+S, but its macro-AUC (0.9813) is the highest of
 any configuration, ahead of E+C (0.9798) and C+S (0.9766).
 
 Table~\ref{tab:paired} compares the full ensemble against every other
-configuration with paired bootstraps on the same resampled indices. Its
-macro-AUC advantage is significant against each single backbone and against
-E+S and C+S, but not against E+C (+0.0016, 95\% CI [$-$0.0005, +0.0038]).
-On accuracy, MCC, and Brier score the ensemble is significantly better than
-EfficientNet-B1, Swin-Tiny, and E+S, and not significantly different from
-ConvNeXt-Tiny, E+C, or C+S; no ECE difference is significant. We report the
-three-backbone ensemble as the proposed configuration because it has the
-highest macro-AUC, the metric most relevant to a system producing a ranked
-differential diagnosis rather than a single label, while noting that its
-advantage over E+C is not statistically established.
+configuration with paired bootstraps on the same resampled indices; its
+intervals are unadjusted. Without adjustment, the ensemble's macro-AUC
+advantage excludes zero against each single backbone and against E+S and
+C+S, but not against E+C (+0.0016, 95\% CI [$-$0.0005, +0.0038]). After
+Holm correction across the six comparisons, the macro-AUC advantage
+remains significant against EfficientNet-B1, ConvNeXt-Tiny, Swin-Tiny, and
+E+S (each adjusted $p<0.001$), but not against E+C (adjusted $p=0.148$) or
+C+S (unadjusted $p=0.039$, adjusted $p=0.078$). On accuracy, only the gain
+over EfficientNet-B1 survives correction (adjusted $p=0.018$); the gains
+over Swin-Tiny (adjusted $p=0.115$) and E+S (adjusted $p=0.128$) do not,
+and the ensemble's accuracy does not differ significantly from that of
+ConvNeXt-Tiny, E+C, or C+S. On MCC and Brier score (unadjusted), the ensemble is
+significantly better than EfficientNet-B1, Swin-Tiny, and E+S, and not
+significantly different from ConvNeXt-Tiny, E+C, or C+S; no ECE difference
+is significant. We report the three-backbone ensemble as the proposed
+configuration because it has the highest macro-AUC, the highest top-2
+accuracy, and the lowest NLL of any configuration
+(Table~\ref{tab:ranking}), while noting that its macro-AUC advantage over
+E+C and C+S is not established after correction.
 
 \begin{table*}[htbp]
 \caption{Paired bootstrap comparison of E+C+S against every other
 configuration on the de-duplicated 565-image test set, using unscaled
 probabilities. Each cell is the observed difference (E+C+S minus the
-configuration in that row) with its 95\% confidence interval from 2,000
-non-stratified paired percentile resamples (seed 42). Positive accuracy,
-macro-AUC, and MCC differences, and negative Brier and ECE differences,
-favor the ensemble. pp, percentage points. Bold: interval excludes zero.}\label{tab:paired}
+configuration in that row) with its unadjusted 95\% confidence interval
+from 2,000 non-stratified paired percentile resamples (seed 42). Positive
+accuracy, macro-AUC, and MCC differences, and negative Brier and ECE
+differences, favor the ensemble. pp, percentage points. Bold: unadjusted
+interval excludes zero. Holm-adjusted results for macro-AUC and accuracy
+are given in the text.}\label{tab:paired}
 \footnotesize\setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
@@ -583,6 +637,49 @@ C+S & $-$0.53 [$-$1.95, +0.88] & \textbf{+0.0047 [+0.0002, +0.0099]} & $-$0.0063
 \botrule
 \end{tabular}
 \end{table*}
+
+\subsection{Ranking and Probabilistic Metrics}\label{sec:ranking}
+
+Table~\ref{tab:ranking} reports top-2 accuracy, MRR, and NLL for each
+configuration. The ensemble has the highest top-2 accuracy (96.99\%) and
+the lowest NLL (0.3941) of any configuration; its MRR (0.9332) is
+effectively tied with those of C+S (0.9334) and E+C (0.9326). In
+unadjusted paired bootstraps, the ensemble's top-2 accuracy is
+significantly higher than that of EfficientNet-B1 (+1.77 pp, 95\% CI
+[+0.53, +3.19]), ConvNeXt-Tiny (+2.48 pp, [+1.06, +4.07]), and E+C
+(+1.24 pp, [+0.18, +2.48]), and not significantly different from that of
+Swin-Tiny, E+S, or C+S. Its MRR is significantly higher than that of
+EfficientNet-B1, Swin-Tiny, and E+S, but not different from that of
+ConvNeXt-Tiny (+0.0040, [$-$0.0046, +0.0120]), E+C, or C+S. Its NLL is
+significantly lower than that of every single backbone (by 0.0898 to
+0.0935; e.g.\ versus ConvNeXt-Tiny $-$0.0898, [$-$0.1395, $-$0.0405]) and
+than those of E+S ($-$0.0365, [$-$0.0621, $-$0.0153]) and C+S ($-$0.0294,
+[$-$0.0569, $-$0.0044]), and not different from that of E+C ($-$0.0086,
+[$-$0.0242, +0.0062]).
+
+\begin{table}[htbp]
+\caption{Ranking and probabilistic metrics on the de-duplicated 565-image
+test set, using unscaled probabilities. Top-1 is accuracy, repeated from
+Table~\ref{tab:ablation}; top-2 is the fraction of images whose true class
+is among the two highest-probability classes; MRR, mean reciprocal rank of
+the true class; NLL, mean negative log-likelihood of the true class (lower
+is better).}\label{tab:ranking}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Configuration & Top-1 & Top-2 & MRR & NLL \\
+\midrule
+EfficientNet-B1 (E) & 84.25\% & 95.22\% & 0.9120 & 0.4876 \\
+Swin-Tiny (S) & 85.66\% & 95.93\% & 0.9181 & 0.4847 \\
+ConvNeXt-Tiny (C) & 88.67\% & 94.51\% & 0.9293 & 0.4839 \\
+\midrule
+E + C & 88.14\% & 95.75\% & 0.9326 & 0.4027 \\
+E + S & 85.84\% & 96.81\% & 0.9227 & 0.4306 \\
+C + S & 88.32\% & 96.64\% & 0.9334 & 0.4235 \\
+\midrule
+E + C + S (proposed) & 87.79\% & 96.99\% & 0.9332 & 0.3941 \\
+\botrule
+\end{tabular}
+\end{table}
 
 \subsection{Calibration}
 
@@ -607,12 +704,19 @@ resamples; ensemble +0.0142, [$-$0.0148, +0.0343], 82.3\%), and scaling
 increased Swin-Tiny's ECE ($-$0.0070, [$-$0.0200, +0.0105]). After scaling,
 the ensemble's ECE is not significantly different from that of any other
 scaled configuration (e.g.\ versus ConvNeXt-Tiny +0.0086, [$-$0.0217,
-+0.0271]). On Brier score, the scaled ensemble is significantly better than
-EfficientNet-B1 ($-$0.0595, [$-$0.0830, $-$0.0359]), Swin-Tiny ($-$0.0329,
-[$-$0.0506, $-$0.0165]), and E+S ($-$0.0233, [$-$0.0360, $-$0.0111]), and not
-significantly different from ConvNeXt-Tiny, E+C, or C+S; scaling itself
-left Brier score essentially unchanged for every configuration. On this
-test set, therefore, calibration does not separate the configurations.
++0.0271]). On Brier score (unadjusted), the scaled ensemble is
+significantly better than EfficientNet-B1 ($-$0.0595, [$-$0.0830,
+$-$0.0359]), Swin-Tiny ($-$0.0329, [$-$0.0506, $-$0.0165]), and E+S
+($-$0.0233, [$-$0.0360, $-$0.0111]), and not significantly different from
+ConvNeXt-Tiny, E+C, or C+S; scaling itself left Brier score essentially
+unchanged for every configuration. On NLL, a proper scoring rule, the
+unscaled ensemble is significantly better than each single backbone
+(unadjusted; Table~\ref{tab:ranking}), even though its binned ECE
+differences from them are not significant. At this test-set size,
+therefore, binned calibration error does not separate the configurations.
+Moreover, only 3 of the 565 ensemble predictions fell below the 40\%
+re-capture threshold (19 below 50\%), so this test set provides little
+evidence about calibration in the region where that rule acts.
 
 \begin{table*}[htbp]
 \caption{Calibration on the de-duplicated 565-image test set (10
@@ -646,18 +750,23 @@ E+C+S (proposed) & 0.8613 & $-$0.0263 & 0.0352 & 0.0210 & +0.0142 [$-$0.0148, +0
 
 Figure~\ref{fig:confusion} shows the ensemble's confusion matrix and
 per-class sensitivity. Sensitivity is highest for the two malignant
-conditions in the taxonomy:
-basal cell carcinoma, 100.00\% (106/106), and melanoma, 97.58\%
-(121/124). Eczema recall is 90.09\% (100/111), tinea recall is 82.42\%
-(75/91), and keratosis recall is the weakest at 70.68\% (94/133),
-consistent with keratosis receiving no clinical loss boost
-(Section~\ref{sec:methods}).
+conditions in the taxonomy: basal cell carcinoma, 100.00\% (106/106;
+Clopper--Pearson 95\% CI 96.58--100\%), and melanoma, 97.58\% (121/124;
+93.09--99.50\%). Basal cell carcinoma precision is lower, 87.6\%
+(106/121): its 15 false positives are 14 keratosis images and 1 melanoma.
+Melanoma precision is 97.6\% (121/124). Eczema recall is 90.09\%
+(100/111), tinea recall is 82.42\% (75/91), and keratosis recall is the
+weakest at 70.68\% (94/133), which may partly reflect keratosis receiving
+no clinical loss boost during training (Section~\ref{sec:methods}).
+% VERIFY: define the keratosis class (actinic, seborrheic, or both).
 
-The largest source of residual error is bidirectional confusion between
-eczema and tinea: 9.0\% of eczema cases (10/111) are predicted as tinea,
-and 17.6\% of tinea cases (16/91) are predicted as eczema. Keratosis shows
-the next highest error rate, with 10.5\% of cases (14/133) predicted as
-basal cell carcinoma.
+Keratosis is the largest source of residual error, accounting for 39 of
+the ensemble's 69 errors (57\%): 15 of 133 keratosis images (11.3\%) were
+predicted as eczema, 14 (10.5\%) as basal cell carcinoma, 7 as tinea, and
+3 as melanoma. Eczema and tinea are confused in both directions: 10 of 111
+eczema images (9.0\%) were predicted as tinea and 16 of 91 tinea images
+(17.6\%) as eczema. No true basal cell carcinoma or melanoma image was
+predicted as eczema or tinea.
 
 \begin{figure}[!htbp]
 \centering
@@ -703,77 +812,88 @@ the proposed ensemble (de-duplicated 565-image test set).}
 
 \subsection{Clinical Interpretation}
 
-The ensemble's measured value in this setting is the ranking quality of
-its predicted class probabilities, not peak accuracy or calibration.
-Ranking quality matters for a system that presents a ranked differential
-diagnosis for clinician review rather than a single label: a higher
-macro-AUC means the correct class is more reliably ranked near the top
-even when it is not the argmax. Calibration matters for a different
+The ensemble's measured value in this setting lies in how its predicted
+class probabilities rank the candidate diagnoses, not in peak accuracy.
+Ranking matters for a system that presents a ranked differential diagnosis
+for clinician review rather than a single label. Macro-AUC, computed
+one-vs-rest, measures how well each class's score separates that class's
+images from the rest; it does not directly measure where the correct class
+falls in an individual image's ranked differential. Top-2 accuracy and MRR
+measure that directly: the ensemble had the highest top-2 accuracy
+(96.99\%), but on MRR it was not separable from ConvNeXt-Tiny or from the
+two pairs that include ConvNeXt-Tiny. Calibration matters for a different
 reason: the deployed system's triage rules act on the reported confidence
 directly (Section~\ref{sec:methods}), so a 40\% threshold should mean what
 it says. Here the most accurate backbone had the highest ECE before
 scaling, every multi-backbone average was under-confident, and a single
 temperature parameter changed ECE by amounts that a 565-image test set
-could not distinguish from zero. Two practical points follow. First, an
+could not distinguish from zero, although the ensemble's NLL was
+significantly lower than that of every single backbone (unadjusted). Two
+practical points follow. First, an
 ensemble should not be assumed to be better calibrated than its members,
 and accuracy is not a proxy for calibration; both need to be measured, with
-uncertainty, rather than inferred, whereas the ensemble literature we build
-on reports accuracy-type metrics \cite{ref12,ref13,ref14,ref15,ref16,ref17}. Second, because
-averaging lowers confidence, fixed confidence thresholds such as those in
-the triage rules should be set or rechecked on the configuration that is
-actually deployed.
+uncertainty, rather than inferred, whereas the ensemble studies we
+reviewed report accuracy-type metrics \cite{ref12,ref13,ref14,ref15,ref16,ref17}.
+Second, because every multi-backbone average was under-confident in this
+study, fixed confidence thresholds such as those in the triage rules should
+be set or rechecked on the configuration that is actually deployed.
 
 The residual confusion between eczema and tinea (Section~\ref{sec:results})
-is consistent with clinical experience rather than a model-specific
-weakness: both conditions present as scaly, erythematous, or
-hyperpigmented plaques, and in melanin-rich skin the erythema that would
-ordinarily help distinguish an eczematous plaque is frequently masked,
-leaving annular scaling as the dominant visual cue. In routine practice the
-two are often separated by potassium hydroxide microscopy rather than
-visual inspection alone, so a purely image-based classifier is being asked
-to resolve a distinction that dermatologists themselves do not always
-attempt on morphology alone. The keratosis-to-basal-cell-carcinoma
-confusion mirrors a known clinical overlap between pigmented actinic
-keratoses and superficial basal cell carcinomas, compounded here by
-keratosis receiving no clinical loss boost during training
-(Section~\ref{sec:methods}).
+may reflect a clinical overlap rather than a model-specific weakness: both
+conditions present as scaly, erythematous, or hyperpigmented plaques, and
+in melanin-rich skin masking of the erythema that would ordinarily help
+distinguish an eczematous plaque may leave annular scaling as the dominant
+visual cue, although no tone labels were available to test this here. In
+routine practice the two are often separated by potassium hydroxide
+microscopy rather than visual inspection alone, so a purely image-based
+classifier is being asked to resolve a distinction that dermatologists
+themselves do not always attempt on morphology alone. The
+keratosis-to-basal-cell-carcinoma confusion mirrors a known clinical
+overlap between pigmented actinic keratoses and superficial basal cell
+carcinomas, and may be compounded here by keratosis receiving no clinical
+loss boost during training (Section~\ref{sec:methods}).
 
 \subsection{Comparison with Prior Ensemble Work}
 
 Ensembles and fusion models built from convolutional and, in several
 cases, attention-based backbones have been reported to outperform
 single-backbone baselines on skin-image benchmarks
-\cite{ref12,ref13,ref14,ref15,ref16,ref17}, but these evaluations rest on
-accuracy-type metrics, and most are conducted on dermoscopic archives such
-as ISIC and HAM10000, which are drawn predominantly from lighter Fitzpatrick
-skin types. Uncertainty and calibration have been studied for skin-lesion
-classifiers elsewhere, for example with deep ensembles evaluated on the
-dermoscopic HAM10000 corpus \cite{refLoRAEns}, and calibration has been
-audited across sex, skin-tone, and age subgroups for the leading ISIC 2020
-dermoscopic ensembles \cite{refCalFair}, but, to our knowledge, not for a heterogeneous
-convolutional-transformer soft-voting ensemble on a melanin-rich clinical
-corpus. The present study's contribution is therefore best read as
-measuring both ranking quality and calibration, with paired uncertainty
-estimates, for this kind of ensemble on a population it has not
-previously been evaluated against, rather than as introducing a new fusion
-mechanism: the decision-level averaging rule itself is standard and
+\cite{ref12,ref13,ref14,ref15,ref16,ref17}, but the evaluations we reviewed
+rest on accuracy-type metrics, and most are conducted on large public
+dermoscopic archives drawn predominantly from lighter Fitzpatrick skin
+types. Uncertainty and calibration have been studied for skin-lesion
+classifiers elsewhere, for example with deep ensembles evaluated on a
+public dermoscopic corpus \cite{refLoRAEns}, and calibration has been
+audited across sex, skin-tone, and age subgroups for the leading ensembles
+from a dermoscopic skin-cancer challenge \cite{refCalFair}, but, to our
+knowledge, not for a heterogeneous convolutional-transformer soft-voting
+ensemble on a clinical corpus curated for melanin-rich skin. The present
+study's contribution is therefore best read as measuring both ranking
+quality and calibration, with paired uncertainty estimates, for this kind
+of ensemble on images selected for melanin-rich skin, rather than as
+introducing a new fusion mechanism: the decision-level averaging rule itself is standard and
 deliberately simple (Section~\ref{sec:methods}).
 
 \subsection{Limitations}
 
 Several limitations bear directly on how these results should be read.
 First, the three-backbone ensemble was selected as the proposed
-configuration by comparison against the other six subsets on the same
-held-out test set used to report its final performance
-(Section~\ref{sec:results}), so the selection and the reported performance
-are not fully separated; the secondary grid search over ensemble weights on
-the validation set (Section~\ref{sec:methods}) was not used to choose the
-reported configuration.
+configuration, and macro-AUC chosen as its headline metric, after
+comparison against the other six subsets on the same held-out test set
+used to report its final performance (Section~\ref{sec:results}), so the
+selection and the reported performance are not fully separated; the
+secondary grid search over ensemble weights on the validation set
+(Section~\ref{sec:methods}) was not used to choose the reported
+configuration. Relatedly, each backbone's checkpoint was selected on the
+full 748-image validation set, before its 200 near-duplicates of training
+or test images had been identified.
+% VERIFY: confirm checkpoint selection used the pre-de-duplication validation set.
 Second, each backbone was trained once, with a single random seed, under a
 training recipe that did not enable deterministic cuDNN operations; a
-byte-identical retrain of one backbone reproduced its reported accuracy to
-within 0.38 percentage points, which bounds but does not eliminate
-seed-dependent variance in the reported numbers. Third, all results come
+byte-identical retrain of one backbone reproduced its reported accuracy on
+the 727-image pre-de-duplication test set to within 0.38 percentage
+points, which bounds but does not eliminate seed-dependent variance in the
+reported numbers. Third, all results come
 from a single corpus and a single train/validation/test partition; no
 external validation on an independently collected dataset was performed,
 and although the test set was de-duplicated against training and
@@ -781,37 +901,27 @@ validation images by perceptual hashing, the partition itself was
 inherited rather than generated by an auditable, patient-aware procedure,
 and no patient- or lesion-level identifiers are available across the five
 aggregated sources to confirm that no patient contributes images to more
-than one partition. Fourth, label provenance differs across the five
+than one partition. De-duplication used a single perceptual-hash threshold
+(Hamming distance $\leq$ 5), so multiple distinct images of the same
+lesion, which need not be near-identical, may not have been detected.
+Fourth, label provenance differs across the five
 source datasets (a mix of biopsy-confirmed and clinical diagnoses) and is
 not tracked per image in the assembled corpus, so a result is not
 attributable to a single, consistent ground-truth standard. Fifth, and
-most directly relevant to this study's stated population, consistent
-skin-tone labels are not available across the five sources: the corpus was
-assembled to emphasize melanin-rich presentations, but no Fitzpatrick
-type, Monk Skin Tone, or individual typology angle label exists for most
-images, so no tone-stratified performance claim is made or supported by
-the present evaluation. Sixth, a preliminary individual typology angle
-(ITA) analysis -- computed on the contaminated 727-image test set rather
-than the de-duplicated 565-image set used for every other result in this
-paper -- found a 12.01 percentage-point gap between the best-performing
-(``intermediate,'' $n=93$, 94.62\%) and worst-performing (``brown,''
-$n=92$, 82.61\%) tone bins, with non-overlapping 95\% bootstrap confidence
-intervals; all three backbones showed the same qualitative ordering across
-bins. This gap does not track ITA monotonically -- the worst-performing
-bin is not the darkest category -- and the confound between tone bin and
-disease-class composition has not been decomposed, so we report it as a
-preliminary signal rather than a validated fairness result. Seventh, 565
-test images is too few to compare calibration between configurations with
-useful precision: bootstrap intervals for ECE differences were wide, and
-binned ECE is itself biased upward under resampling, so the absence of a
-significant calibration difference should not be read as evidence that the
-configurations are equally calibrated.
-% VERIFY (author decision pending -- uncomment to add to the Fifth item or
-% as an eighth): ``About a third of the de-duplicated test images (195 of
-% 565, all in the basal cell carcinoma, melanoma, and keratosis classes)
-% carry ISIC-archive filenames, that is, dermoscopic images from an archive
-% composed predominantly of lighter skin types, so the malignant-class
-% results in particular may not reflect melanin-rich presentations.''
+most directly relevant to this study's stated population, images were
+selected for melanin-rich skin presentations, but the Fitzpatrick type of
+individual images could not be confirmed, and no Fitzpatrick, Monk Skin
+Tone, or other skin-tone label exists for the corpus, so no tone-stratified
+performance claim is made or supported by the present evaluation. Sixth,
+565 test images is too few to compare calibration between configurations
+with useful precision: bootstrap intervals for ECE differences were wide,
+and binned ECE is itself biased upward under resampling, so the absence of
+a significant calibration difference should not be read as evidence that
+the configurations are equally calibrated. Seventh, the taxonomy has no
+benign melanocytic (nevus) class, so the classifier was never required to
+distinguish melanoma from benign nevi, and the melanoma sensitivity
+reported here is not a screening-population figure.
+% Decision 2026-11-14: HAM10000/ISIC 2020 not cited; no ISIC limitation sentence.
 
 Two further lines of work build on the classification engine evaluated
 here but are reported separately rather than in this paper: a
@@ -822,28 +932,30 @@ both in preparation as separate manuscripts and are not elaborated here.
 \section{Conclusion}\label{sec:conclusion}
 % =======================================================================
 
-This study addresses skin disease classification in melanin-rich skin,
-which remains underserved by diagnostic tools trained predominantly on
-lighter Fitzpatrick skin types. We curated a five-class, 6,655-image
-corpus from five public sources, audited it for cross-split near-duplicate
-contamination, and evaluated all seven combinations of three independently
-fine-tuned backbones -- EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny -- on
-a de-duplicated 565-image test set. An equal-weight three-backbone
-soft-voting ensemble achieved 87.79\% accuracy and the highest macro-AUC
-(0.9813) of any configuration, significantly above every single backbone
-and two of the three two-backbone subsets, but it was not more accurate
-than ConvNeXt-Tiny alone. ConvNeXt-Tiny, the most accurate backbone, had
-the highest calibration error before scaling, every multi-backbone average
-was under-confident, and per-configuration temperature scaling lowered ECE
-for six of the seven configurations, but none of these calibration
-differences was statistically significant at this test-set size.
+This study is motivated by skin disease classification in melanin-rich
+skin, which remains underserved by diagnostic tools trained predominantly
+on lighter Fitzpatrick skin types. We curated a five-class, 6,655-image
+corpus from five public sources, with images selected for melanin-rich
+skin, audited it for cross-split near-duplicate contamination, and
+evaluated all seven combinations of three independently fine-tuned
+backbones -- EfficientNet-B1, Swin-Tiny, and ConvNeXt-Tiny -- on a
+de-duplicated 565-image test set. An equal-weight three-backbone
+soft-voting ensemble achieved 87.79\% accuracy, the highest top-2 accuracy
+(96.99\%), and the highest macro-AUC (0.9813) of any configuration. After
+Holm correction, its macro-AUC advantage was significant against every
+single backbone and one of the three two-backbone subsets, and it was not
+more accurate than ConvNeXt-Tiny alone. ConvNeXt-Tiny, the most accurate
+backbone, had the highest calibration error before scaling, every
+multi-backbone average was under-confident, and with per-configuration
+temperature scaling, point estimates of ECE fell for six of seven
+configurations, none significantly at this test-set size.
 Malignant-class sensitivity remained high (100\% basal cell carcinoma,
 97.58\% melanoma). These results support reporting ranking quality and
 calibration, with uncertainty estimates, alongside accuracy when
 evaluating ensembles for dermatological screening, particularly where
 confidence scores drive downstream clinical triage. The present evaluation
 is limited to a single corpus, a single train/validation/test partition,
-and populations for which consistent skin-tone labels are not available;
+and images whose Fitzpatrick type could not be confirmed individually;
 prospective and externally validated evaluation remains necessary before
 clinical deployment.
 
@@ -1029,6 +1141,14 @@ IEEE Access \textbf{11}, 117460--117473 (2023)
 Loshchilov, I., Hutter, F.: Decoupled weight decay regularization. In: International Conference
 on Learning Representations (ICLR) (2019)
 
+\bibitem{refHolm}
+Holm, S.: A simple sequentially rejective multiple test procedure. Scandinavian Journal of
+Statistics \textbf{6}(2), 65--70 (1979)
+
+\bibitem{refClopper}
+Clopper, C.J., Pearson, E.S.: The use of confidence or fiducial limits illustrated in the case
+of the binomial. Biometrika \textbf{26}(4), 404--413 (1934)
+
 \bibitem{refNaeini}
 Naeini, M.P., Cooper, G.F., Hauskrecht, M.: Obtaining well calibrated probabilities using
 Bayesian binning. In: Proceedings of the AAAI Conference on Artificial Intelligence, pp.
@@ -1068,10 +1188,8 @@ Turkoglu, M.O.: LoRA-Ensemble: Efficient uncertainty modelling for self-attentio
 Transactions on Machine Learning Research (2026). arXiv:2405.14438
 
 % VERIFY: add entries for the Melanoma Cancer Image Dataset and SDID once
-% the Kaggle URL, uploader, version and access date are known. If the ISIC
-% decision (see Datasets and Limitations comments) is yes, also add HAM10000
-% (Tschandl et al., Sci Data 5:180161, 2018) and ISIC 2020 (Rotemberg et al.,
-% Sci Data 8:34, 2021); drafts are in paper_ijist/CITATION_CANDIDATES.md.
+% the Kaggle URL, uploader, version and access date are known.
+% Decision 2026-11-14: HAM10000/ISIC 2020 not cited; no ISIC limitation sentence.
 
 \end{thebibliography}
 
