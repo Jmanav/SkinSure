@@ -1,0 +1,43 @@
+venv/
+.git/
+.github/
+.claude/
+data/raw/
+data/processed/
+.nb1out/
+models/baselines/
+models/federated/
+__pycache__/
+*.pyc
+*.pyo
+.env
+.env.example
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+*.zip
+
+# Notebooks, papers and docs — not needed at runtime
+notebooks/
+paper/
+paper_ijist/
+docs/
+*.md
+QnA.md
+fedler.md
+
+# Tests
+tests/
+script_test.py
+
+# Scripts used only for offline experiments
+scripts/hair_ab_experiment.py
+scripts/hair_ab_analyze.py
+scripts/artifact_ab_experiment.py
+scripts/artifact_ab_analyze.py
+scripts/xai_aopc_experiment.py
+scripts/xai_aopc_analyze.py
+
+# Docker context does not need itself
+docker/
+deploy/

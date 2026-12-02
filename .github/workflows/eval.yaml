@@ -1,0 +1,33 @@
+name: Eval
+
+on:
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU-only PyTorch
+        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install project (editable + dev extras)
+        run: pip install -e ".[dev]"
+
+      # Classifier eval requires model checkpoints + test set, so it only runs
+      # when both are present. The gate check reads the eval's JSON output.
+      - name: Run classifier eval (placeholder)
+        continue-on-error: true
+        run: echo "Classifier eval requires checkpoints; skipped in CI"
+
+      - name: Check ship gates
+        if: hashFiles('data/eval/results.json') != ''
+        run: python scripts/check_gates.py --results data/eval/results.json
