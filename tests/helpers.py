@@ -54,8 +54,8 @@ def llm_json(**overrides) -> str:
     """A valid summarizer response as the LLM would return it."""
     data = dict(
         severity="routine",
-        summary="A common skin condition.",
-        recommended_action="Moisturise daily.",
+        summary="The screening suggests eczema, a common skin condition.",
+        recommended_action="Moisturise daily and consult a dermatologist if symptoms persist.",
         confidence_level="high",
         confidence_caveats=[],
         recapture_needed=False,

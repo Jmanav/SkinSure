@@ -37,7 +37,10 @@ def _png() -> bytes:
 def test_default_app_uses_real_ensemble_and_gradcam():
     app = create_app(client=FakeClient(llm_json()))   # no ensemble / explainer injected
     with TestClient(app) as c:
-        assert c.get("/health").json() == {"status": "ok", "explainer_ready": True}
+        body = c.get("/health").json()
+        assert body["status"] == "ok"
+        assert body["explainer_ready"] is True
+        assert "git_sha" in body["release_id"]
 
         r = c.post(
             "/predict",

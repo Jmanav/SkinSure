@@ -219,7 +219,7 @@ def test_summarizer_span_has_decisions_but_no_content(
     exporter, tracer = traced
     _screen(
         _noise_image(), make_patient(), make_predictions(), make_xai(), tracer=tracer,
-        llm_text=llm_json(severity="monitor", summary="A distinctive lesion on the arm."),
+        llm_text=llm_json(severity="monitor", summary="A distinctive eczema lesion on the arm."),
     )
 
     sp = _by_name(exporter)[SPAN_SUMMARIZER]
@@ -244,7 +244,7 @@ def test_triage_span_records_the_escalation(traced, make_patient, make_predictio
     )
     result = _screen(
         _noise_image(), make_patient(), preds, make_xai(), tracer=tracer,
-        llm_text=llm_json(severity="routine"),
+        llm_text=llm_json(severity="routine", summary="The screening suggests melanoma, requiring attention."),
     )
 
     assert result.summary.severity is Severity.URGENT and result.escalated is True
@@ -398,19 +398,21 @@ def test_default_signature_still_works_without_a_tracer_argument(
     assert result.status is ScreeningStatus.COMPLETED
 
 
-def test_an_exception_mid_pipeline_is_recorded_and_reraised(
+def test_bad_llm_output_uses_template_fallback_and_traces_degraded(
     traced, make_patient, make_predictions, make_xai
 ):
-    """Tracing must not swallow a real failure: a bad LLM response still raises, and the
-    spans that were open record the error type (never the message)."""
+    """A bad LLM response triggers the template fallback instead of raising.
+    The summarizer span records degraded=True and triage still runs."""
     exporter, tracer = traced
-    with pytest.raises(ValueError):
-        _screen(
-            _noise_image(), make_patient(), make_predictions(), make_xai(),
-            tracer=tracer, llm_text="not json",
-        )
+    result = _screen(
+        _noise_image(), make_patient(), make_predictions(), make_xai(),
+        tracer=tracer, llm_text="not json",
+    )
 
+    assert result.status is ScreeningStatus.COMPLETED
+    assert result.degraded is True
+    assert result.summary_source == "template"
     spans = _by_name(exporter)
-    assert spans[SPAN_SUMMARIZER].attributes["error.type"] == "ValueError"
-    assert spans[SPAN_SCREENING].attributes["error.type"] == "ValueError"
-    assert SPAN_TRIAGE not in spans
+    assert spans[SPAN_SUMMARIZER].attributes["summarizer.degraded"] is True
+    assert spans[SPAN_SUMMARIZER].attributes["summarizer.source"] == "template"
+    assert SPAN_TRIAGE in spans
