@@ -17,8 +17,12 @@ from api.schemas.predictions import (
     Severity,
     XAISummary,
 )
+from src.agents.circuit_breaker import CircuitBreaker
 from src.agents.clinical_summarizer import summarize
 from src.agents.severity_triage import triage
+from src.agents.template_summary import build_template_summary
+from src.agents.treatment_advisor import TreatmentAdvisorResult, advise
+from src.guardrails.output_guards import run_all_guards
 from src.observability.redaction import span_attributes
 from src.observability.tracing import (
     SPAN_ENSEMBLE,
@@ -26,6 +30,7 @@ from src.observability.tracing import (
     SPAN_QUALITY_GATE,
     SPAN_SCREENING,
     SPAN_SUMMARIZER,
+    SPAN_TREATMENT,
     SPAN_TRIAGE,
     set_attrs,
     span,
@@ -35,6 +40,8 @@ from src.preprocessing.pipeline import preprocess
 from src.utils.config import PreprocessingConfig
 
 logger = logging.getLogger(__name__)
+
+_summarizer_breaker = CircuitBreaker(failure_threshold=3, window_s=60.0, cooldown_s=120.0)
 
 RECAPTURE_MESSAGE = (
     "We could not get a reliable result from this photo. Please retake it in good, even "
@@ -53,6 +60,14 @@ class Predictor(Protocol):
 Explainer = Callable[[torch.Tensor, Predictions], XAISummary]
 
 
+class Retriever(Protocol):
+    """What the orchestrator needs from the RAG retriever."""
+
+    def retrieve(
+        self, query: str, top_k: int = 5, condition_filter: str | None = None,
+    ) -> list: ...
+
+
 @dataclass(frozen=True)
 class ScreeningResult:
     status: ScreeningStatus
@@ -63,9 +78,10 @@ class ScreeningResult:
     warnings: list[str] = field(default_factory=list)       # e.g. borderline blur
     triage_reasons: list[str] = field(default_factory=list)  # which safety rules fired (audit)
     escalated: bool = False
-    # Contract for the (future) treatment advisor: False for urgent, referral and re-capture
-    # cases, so self-treatment advice is never produced for them.
+    degraded: bool = False
+    summary_source: str = "llm"
     treatment_advice_allowed: bool = False
+    treatment_info: TreatmentAdvisorResult | None = None
 
 
 async def run_screening(
@@ -75,6 +91,7 @@ async def run_screening(
     ensemble: Predictor,
     explainer: Explainer,
     client: anthropic.AsyncAnthropic | None = None,
+    retriever: Retriever | None = None,
     preprocess_config: PreprocessingConfig | None = None,
     tracer: Any = None,
 ) -> ScreeningResult:
@@ -142,15 +159,46 @@ async def run_screening(
                 "xai.artifact_flag": xai.artifact_flag,
             })
 
+        summary_source = "llm"
+        degraded = False
         with span(tracer, SPAN_SUMMARIZER) as sp_sum:
-            proposed = await summarize(predictions, patient, xai, client=client)
-            # Decisions only. The summary text, recommended_action, caveats and the prompt
-            # context are patient-derived content and never reach a span.
+            if _summarizer_breaker.allow():
+                try:
+                    proposed = await asyncio.wait_for(
+                        summarize(predictions, patient, xai, client=client),
+                        timeout=30.0,
+                    )
+                    _summarizer_breaker.record_success()
+                    guards = run_all_guards(
+                        proposed, predictions,
+                        patient_name=patient.patient_name,
+                        patient_id=patient.patient_id,
+                    )
+                    failed = [g for g in guards if not g.passed]
+                    if failed:
+                        reasons = "; ".join(g.reason for g in failed)
+                        logger.warning("output guards failed (%s), using template fallback", reasons)
+                        proposed = build_template_summary(predictions, xai)
+                        summary_source = "template"
+                        degraded = True
+                except (Exception,) as exc:
+                    logger.warning("summarizer failed (%s), using template fallback", exc)
+                    _summarizer_breaker.record_failure()
+                    proposed = build_template_summary(predictions, xai)
+                    summary_source = "template"
+                    degraded = True
+            else:
+                logger.info("summarizer circuit open, using template fallback")
+                proposed = build_template_summary(predictions, xai)
+                summary_source = "template"
+                degraded = True
             set_attrs(sp_sum, {
                 "summarizer.severity_suggested": proposed.severity,
                 "summarizer.confidence_level": proposed.confidence_level,
                 "summarizer.recapture_needed": proposed.recapture_needed,
                 "summarizer.immediate_referral": proposed.immediate_referral,
+                "summarizer.source": summary_source,
+                "summarizer.degraded": degraded,
             })
 
         with span(tracer, SPAN_TRIAGE) as sp_triage:
@@ -194,6 +242,36 @@ async def run_screening(
             and not final.immediate_referral
             and not final.recapture_needed
         )
+
+        treatment_info: TreatmentAdvisorResult | None = None
+        if advice_allowed and retriever is not None:
+            with span(tracer, SPAN_TREATMENT) as sp_treat:
+                try:
+                    condition = predictions.primary_label.value
+                    query = f"{condition} treatment guidelines skin of colour"
+                    chunks = await asyncio.to_thread(
+                        retriever.retrieve, query, 5, condition,
+                    )
+                    retrieved = [
+                        {"text": c.text, "source": c.metadata.get("source", "unknown"), "metadata": c.metadata}
+                        for c in chunks
+                    ]
+                    treatment_info = await asyncio.wait_for(
+                        advise(predictions, final, retrieved, client=client),
+                        timeout=30.0,
+                    )
+                    set_attrs(sp_treat, {
+                        "treatment.chunks_retrieved": len(retrieved),
+                        "treatment.sources_used": len(treatment_info.sources_used),
+                        "treatment.success": True,
+                    })
+                except Exception as exc:
+                    logger.warning("treatment advisor failed (%s), skipping", exc)
+                    set_attrs(sp_treat, {
+                        "treatment.success": False,
+                        "treatment.error_type": type(exc).__name__,
+                    })
+
         set_attrs(root, {
             "screening.status": ScreeningStatus.COMPLETED,
             "screening.escalated": result.escalated,
@@ -208,5 +286,8 @@ async def run_screening(
             warnings=list(pre.quality.warnings),
             triage_reasons=result.reasons,
             escalated=result.escalated,
+            degraded=degraded,
+            summary_source=summary_source,
             treatment_advice_allowed=advice_allowed,
+            treatment_info=treatment_info,
         )

@@ -1,0 +1,115 @@
+# Patient FAQ for SkinSure RAG corpus.
+# Common questions patients ask about skin conditions.
+
+- id: faq-what-is-screening
+  condition: null
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    SkinSure is an AI-powered screening tool that helps identify common skin conditions.
+    It is NOT a diagnosis — only a qualified dermatologist can diagnose a skin condition.
+    The screening result gives you an idea of what the condition might be and whether you
+    should seek medical attention soon. Always follow up with a dermatologist regardless
+    of the screening result.
+
+- id: faq-accuracy-dark-skin
+  condition: null
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    SkinSure was specifically designed and trained for Indian skin tones (Fitzpatrick
+    types IV-VI). Most AI skin tools are trained predominantly on lighter skin, which
+    can reduce their accuracy on darker skin. SkinSure addresses this gap by training
+    on a dataset representative of Indian skin. However, no AI screening tool is 100%
+    accurate — always consult a dermatologist for a proper examination.
+
+- id: faq-when-urgent
+  condition: null
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    If SkinSure flags your screening as URGENT, it means the AI detected features
+    associated with conditions that need prompt medical attention (such as possible
+    skin cancer). You should consult a dermatologist as soon as possible. Even if the
+    AI is wrong, it is safer to have an urgent flagging checked quickly. Do not wait
+    for the condition to change — early intervention leads to better outcomes.
+
+- id: faq-monitor-meaning
+  condition: null
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    A MONITOR result means the condition is likely non-urgent but should still be
+    evaluated by a healthcare provider. You should schedule a dermatology appointment
+    at your convenience (within 2-4 weeks is a good guideline). Keep an eye on the
+    affected area and return for another screening if you notice changes in size,
+    colour, shape, or if symptoms worsen.
+
+- id: faq-photo-tips
+  condition: null
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    For the best screening results: use natural daylight or a bright, even artificial
+    light. Avoid flash as it can wash out skin tones. Hold the camera 15-30 cm from the
+    lesion. Make sure the entire affected area is in frame and in focus. Avoid shadows
+    across the lesion. If the lesion is on the scalp, part the hair to expose it fully.
+    Remove any makeup, creams, or ointment from the area before taking the photo.
+
+- id: faq-eczema-daily
+  condition: Eczema
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    Living with eczema: moisturise at least twice daily with a fragrance-free emollient.
+    Avoid known triggers (common ones include certain soaps, wool, dust mites, stress).
+    Use lukewarm water for bathing, not hot. Pat skin dry gently, don't rub. Apply
+    moisturiser within 3 minutes of bathing to lock in moisture. If your eczema flares,
+    consult your dermatologist — do not start or stop prescription treatments on your own.
+
+- id: faq-tinea-spread
+  condition: Tinea
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    Tinea (ringworm) is contagious. It spreads through direct skin-to-skin contact,
+    sharing towels, clothing or bedding, and contact with contaminated surfaces. To
+    prevent spreading: do not share personal items, wash clothes and towels in hot water,
+    keep the affected area clean and dry, complete your full course of treatment even if
+    symptoms improve early. Family members and close contacts should check themselves
+    for symptoms.
+
+- id: faq-dark-spots-after
+  condition: null
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    Post-inflammatory hyperpigmentation (PIH) — dark spots left after a skin condition
+    heals — is very common in Fitzpatrick IV-VI skin. These marks are not scars and
+    usually fade over time (weeks to months). Sun protection helps prevent them from
+    darkening further. Avoid picking or scratching at healing skin. If PIH is persistent
+    or bothersome, a dermatologist can recommend treatments to help fade the marks.
+
+- id: faq-bcc-prognosis
+  condition: Basal_Cell_Carcinoma
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    If BCC is confirmed by a dermatologist, the prognosis is generally very good. BCC
+    grows slowly and very rarely spreads to other parts of the body. Treatment is usually
+    straightforward and highly effective. However, BCC can cause significant local damage
+    if left untreated, so timely treatment is important. After treatment, regular
+    follow-up skin checks are recommended as having one BCC increases the risk of
+    developing another.
+
+- id: faq-melanoma-prognosis
+  condition: Melanoma
+  category: faq
+  source: "SkinSure Patient Guide"
+  text: >
+    Melanoma outcomes depend heavily on early detection. When caught early (stage I),
+    the 5-year survival rate is very high (over 95%). This is why urgent screening
+    results should be followed up immediately. In darker skin tones, melanoma is often
+    found on palms, soles of feet, or under nails — areas not typically associated
+    with sun exposure. Check these areas regularly, especially if you notice a new
+    or changing dark spot.

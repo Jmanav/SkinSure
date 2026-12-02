@@ -54,6 +54,7 @@ SPAN_ENSEMBLE = "ensemble"
 SPAN_EXPLAINER = "explainer.gradcam"
 SPAN_SUMMARIZER = "summarizer"
 SPAN_TRIAGE = "triage"
+SPAN_TREATMENT = "treatment_advisor"
 
 # --- GenAI semantic conventions (all stability: Development -- see module docstring) ---
 GEN_AI_OPERATION_NAME = "gen_ai.operation.name"

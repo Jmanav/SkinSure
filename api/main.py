@@ -1,27 +1,47 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import logging
 import re
+import subprocess
 import uuid
 from contextlib import asynccontextmanager
 
 import anthropic
+from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 
 from api.schemas.patient import PatientMetadata
-from api.schemas.predictions import ScreeningStatus
-from api.schemas.responses import PredictResponse
-from src.agents.orchestrator import Explainer, Predictor, run_screening
+from api.schemas.predictions import (
+    ClinicalSummary,
+    ConfidenceLevel,
+    DiseaseClass,
+    Predictions,
+    ScreeningStatus,
+    Severity,
+)
+from api.schemas.responses import PredictResponse, TreatmentInfo, TreatmentInfoRequest
+from src.agents.orchestrator import Explainer, Predictor, Retriever, run_screening
+from src.agents.treatment_advisor import TreatmentAdvisorResult, advise
 from src.explainability.explainer import GradCamExplainer
+from src.guardrails.input_guards import (
+    MAX_LOCATION_CHARS,
+    MAX_NAME_CHARS,
+    sanitize_medical_history,
+    sanitize_short_field,
+)
+from src.observability.tracing import configure_tracing, get_tracer
+from src.utils.config import get_observability_config
 
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+_UNSET = object()
 
 REQUEST_ID_HEADER = "X-Request-ID"
 MAX_REQUEST_ID_LEN = 128
@@ -107,8 +127,30 @@ class RequestIDMiddleware:
         await self.app(scope, receive, send_with_id)
 
 
+def _git_sha() -> str:
+    try:
+        return (
+            subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"],
+                stderr=subprocess.DEVNULL,
+            )
+            .decode()
+            .strip()
+        )
+    except Exception:
+        return "unknown"
+
+
+def _prompt_version() -> str:
+    try:
+        from src.agents.clinical_summarizer import _SYSTEM_PROMPT
+
+        return hashlib.sha256(_SYSTEM_PROMPT.encode()).hexdigest()[:8]
+    except Exception:
+        return "unknown"
+
+
 def _load_ensemble() -> Predictor:
-    # Deferred import: pulls in torch and loads three checkpoints.
     from src.models.ensemble import SkinEnsemble
     from src.utils.config import get_checkpoint_paths, get_model_config
 
@@ -118,10 +160,32 @@ def _load_ensemble() -> Predictor:
     )
 
 
+def _load_retriever():
+    """Build a HybridRetriever from the persisted ChromaDB store, or None if RAG deps missing."""
+    try:
+        from src.rag.store import RagStore
+        from src.rag.retriever import HybridRetriever
+
+        store = RagStore()
+        if store.count == 0:
+            logger.info("RAG store is empty; treatment advisor will be unavailable")
+            return None
+        retriever = HybridRetriever(store)
+        logger.info("RAG retriever loaded with %d chunks", store.count)
+        return retriever
+    except ImportError:
+        logger.info("RAG dependencies not installed; treatment advisor disabled")
+        return None
+    except Exception as exc:
+        logger.warning("failed to load RAG retriever: %s", exc)
+        return None
+
+
 def create_app(
     ensemble: Predictor | None = None,
     explainer: Explainer | None = None,
     client: anthropic.AsyncAnthropic | None = None,
+    retriever: object | None = _UNSET,
 ) -> FastAPI:
     """Build the app. Dependencies are injectable so tests never load checkpoints or call the API.
 
@@ -132,16 +196,21 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        load_dotenv(override=True)
+        obs_cfg = get_observability_config()
+        provider = configure_tracing(obs_cfg.exporter, service_name=obs_cfg.service_name)
+        app.state.tracer = get_tracer(provider)
         loaded = ensemble or await asyncio.to_thread(_load_ensemble)
         app.state.ensemble = loaded
-        # Default: Grad-CAM on the real ensemble. Test doubles without `backbones` get none,
-        # so /predict still answers 503 for them unless an explainer is injected.
         if explainer is None and hasattr(loaded, "backbones"):
             app.state.explainer = GradCamExplainer(loaded)
         else:
             app.state.explainer = explainer
         app.state.client = client
+        app.state.retriever = _load_retriever() if retriever is _UNSET else retriever
         yield
+        if provider is not None:
+            provider.shutdown()
 
     app = FastAPI(title="SkinSure", lifespan=lifespan)
     app.add_middleware(RequestIDMiddleware)
@@ -180,6 +249,10 @@ def create_app(
         return {
             "status": "ok",
             "explainer_ready": request.app.state.explainer is not None,
+            "release_id": {
+                "git_sha": _git_sha(),
+                "prompt_version": _prompt_version(),
+            },
         }
 
     @app.post("/predict", response_model=PredictResponse)
@@ -201,6 +274,20 @@ def create_app(
                 detail=exc.errors(include_input=False, include_url=False, include_context=False),
             )
 
+        updates: dict = {}
+        name_result = sanitize_short_field(patient.patient_name, MAX_NAME_CHARS)
+        if name_result.text != patient.patient_name:
+            updates["patient_name"] = name_result.text
+        if patient.patient_location:
+            loc_result = sanitize_short_field(patient.patient_location, MAX_LOCATION_CHARS)
+            if loc_result.text != patient.patient_location:
+                updates["patient_location"] = loc_result.text
+        if patient.medical_history:
+            sanitised, _flags = sanitize_medical_history(patient.medical_history)
+            updates["medical_history"] = sanitised
+        if updates:
+            patient = patient.model_copy(update=updates)
+
         data = await image.read(MAX_UPLOAD_BYTES + 1)
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"Image exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
@@ -217,6 +304,8 @@ def create_app(
                 ensemble=state.ensemble,
                 explainer=state.explainer,
                 client=state.client,
+                retriever=state.retriever,
+                tracer=state.tracer,
             )
         except (ValueError, anthropic.APIError):
             # parse/schema failure or upstream LLM error; details (incl. raw output) stay in logs.
@@ -230,6 +319,15 @@ def create_app(
             raise HTTPException(502, "The summary service failed; please try again.")
 
         completed = result.status is ScreeningStatus.COMPLETED
+        ti = None
+        if result.treatment_info is not None:
+            ti = TreatmentInfo(
+                general_info=result.treatment_info.general_info,
+                common_treatments=result.treatment_info.common_treatments,
+                when_to_see_doctor=result.treatment_info.when_to_see_doctor,
+                sources_used=result.treatment_info.sources_used,
+                disclaimer=result.treatment_info.disclaimer,
+            )
         return PredictResponse(
             status=result.status,
             summary=result.summary,
@@ -237,7 +335,80 @@ def create_app(
             messages=result.messages,
             warnings=result.warnings,
             escalated=result.escalated,
+            degraded=result.degraded,
             treatment_advice_allowed=result.treatment_advice_allowed,
+            treatment_info=ti,
+        )
+
+    @app.post("/treatment-info", response_model=TreatmentInfo)
+    async def treatment_info(
+        request: Request,
+        body: TreatmentInfoRequest,
+    ) -> TreatmentInfo:
+        """Standalone treatment info lookup by condition and severity.
+
+        Rejects urgent conditions — the /predict endpoint already blocks treatment
+        advice for those, and this endpoint honours the same invariant.
+        """
+        state = request.app.state
+        retriever: Retriever | None = getattr(state, "retriever", None)
+        if retriever is None:
+            raise HTTPException(503, "Treatment information service is not configured.")
+
+        if body.severity is Severity.URGENT:
+            raise HTTPException(
+                422,
+                "Treatment information is not available for urgent-severity conditions. "
+                "Please consult a dermatologist immediately.",
+            )
+
+        condition = body.condition.value
+        query = f"{condition} treatment guidelines skin of colour"
+        try:
+            chunks = await asyncio.to_thread(retriever.retrieve, query, 5, condition)
+        except Exception:
+            logger.exception("retriever failed for /treatment-info")
+            raise HTTPException(502, "Retrieval service failed; please try again.")
+
+        retrieved = [
+            {"text": c.text, "source": c.metadata.get("source", "unknown"), "metadata": c.metadata}
+            for c in chunks
+        ]
+
+        all_conditions = list(DiseaseClass)
+        fallback_secondary = next(c for c in all_conditions if c != body.condition)
+        stub_preds = Predictions(
+            primary_label=body.condition,
+            primary_confidence=1.0,
+            secondary_label=fallback_secondary,
+            secondary_confidence=0.0,
+            agreement_score=1.0,
+            per_model={},
+        )
+        stub_summary = ClinicalSummary(
+            summary=f"Looking up information for {condition}.",
+            severity=body.severity,
+            confidence_level=ConfidenceLevel.HIGH,
+            recommended_action="Consult a dermatologist.",
+            immediate_referral=False,
+            recapture_needed=False,
+        )
+
+        try:
+            result = await asyncio.wait_for(
+                advise(stub_preds, stub_summary, retrieved, client=state.client),
+                timeout=30.0,
+            )
+        except Exception:
+            logger.exception("treatment advisor failed for /treatment-info")
+            raise HTTPException(502, "Treatment advisory service failed; please try again.")
+
+        return TreatmentInfo(
+            general_info=result.general_info,
+            common_treatments=result.common_treatments,
+            when_to_see_doctor=result.when_to_see_doctor,
+            sources_used=result.sources_used,
+            disclaimer=result.disclaimer,
         )
 
     return app
