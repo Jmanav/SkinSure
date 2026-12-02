@@ -47,7 +47,7 @@ else:
     from _guard import SpendGuard, SpendLimitReached, add_spend_args
 
 CLASSES = ["Basal_Cell_Carcinoma", "Eczema", "Keratosis", "Melanoma", "Tinea"]
-_DEFAULT_MANIFEST = Path(r"C:\Users\Cipher\Downloads\test_clean_manifest.csv")
+_DEFAULT_MANIFEST = ROOT / "data" / "splits" / "test_clean_manifest.csv"
 _DEFAULT_TEST_ROOT = ROOT / "data" / "raw" / "IPD_Datasets_Final_Split" / "test"
 
 
