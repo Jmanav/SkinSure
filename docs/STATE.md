@@ -1,6 +1,6 @@
 # Implementation State
 
-> Last updated: 2026-12-01
+> Last updated: 2026-12-03
 
 ## Production Plan Status
 
@@ -78,6 +78,20 @@ See `docs/PRODUCTION_PLAN.md` for the full plan.
 - [x] `.github/workflows/eval.yaml` — manual dispatch eval pipeline (placeholder scripts)
 - [x] `Makefile` — local targets: test, lint, eval-free, eval-paid, docker-build, docker-run
 
+### Deployment Plan Alignment (DEPLOYMENT_PLAN.md)
+
+The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of truth for production deployment.
+
+| Phase | Status | Notes |
+|---|---|---|
+| Phase 1: Model weights out of git | **Done** | No .pth in git history; `scripts/deploy/sync_checkpoints.sh` added; tests already skip |
+| Phase 2: Container | ~80% done | Dockerfile exists; GIT_SHA build arg fix applied; needs prod compose file |
+| Phase 3: CI/CD + EC2 | ~20% done | ci.yaml exists; deploy workflow, Caddy, IAM policies needed |
+| Phase 4: Template fallback | **Done** | template_summary.py + circuit breaker + orchestrator fallback. Gap: `summary_source` not on PredictResponse |
+| Phase 5: Login, limits, history | Not started | Cognito auth, DynamoDB rate limits, history endpoints |
+| Phase 6: Operations + feedback | ~30% done | X-Request-ID middleware exists; CloudWatch, feedback endpoint, uptime needed |
+| Phase 7: Docs + load test | Not started | Runbook, Locust load test |
+
 ## Test Count
 
 - **519 tests** — 0 failures
@@ -87,4 +101,6 @@ See `docs/PRODUCTION_PLAN.md` for the full plan.
 
 - `eval.yaml` has placeholder script references (`scripts/run_classifier_eval.py`, `scripts/check_gates.py`)
 - Langfuse integration commented out in docker-compose
-- No production TLS/HTTPS (nginx serves HTTP only in EC2 setup)
+- `deploy/ec2_setup.sh` uses nginx (HTTP only); deployment plan calls for Caddy (auto-TLS) — replacement planned in Phase 3
+- `summary_source` ("llm" | "template") exists on orchestrator `ScreeningResult` but is not exposed on `PredictResponse` (only `degraded: bool`)
+- Container git_sha bug fixed: `api/main.py:_git_sha()` now reads `GIT_SHA` env var (set via Docker build arg) before falling back to `git rev-parse`

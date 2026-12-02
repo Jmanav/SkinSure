@@ -73,6 +73,20 @@ SKINSURE_ALLOW_SPEND=1 ./venv/Scripts/python.exe scripts/summarize_one.py --case
 ./venv/Scripts/python.exe scripts/xai_aopc_experiment.py --resume --sample-csv .nb1out/xai_aopc_sample.csv
 ./venv/Scripts/python.exe scripts/xai_aopc_analyze.py
 ```
+
+### Model checkpoints
+
+The three `.pth` checkpoint files (~240 MB total) are **gitignored** and stored in a
+private S3 bucket. They were never committed to git history.
+
+```bash
+# First-time setup or refresh (requires AWS CLI v2 + read access to the bucket):
+CHECKPOINTS_S3_URI=s3://skinsure-models-<yourname>/checkpoints/ bash scripts/deploy/sync_checkpoints.sh
+
+# CI downloads them from S3 before `docker build` (see .github/workflows/deploy.yaml).
+# Tests that need real checkpoints skip automatically when the files are absent.
+```
+
 ---
 
 ## Design Invariants

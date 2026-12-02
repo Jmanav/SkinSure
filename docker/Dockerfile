@@ -28,6 +28,9 @@ RUN pip install --no-cache-dir .
 # ---- Runtime stage ----
 FROM python:3.11-slim AS runtime
 
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
+
 WORKDIR /app
 
 # Minimal runtime libraries for OpenCV headless
