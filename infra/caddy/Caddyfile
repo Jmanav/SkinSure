@@ -1,0 +1,59 @@
+{
+	email {$CADDY_EMAIL:admin@example.com}
+}
+
+api.{$DOMAIN} {
+	reverse_proxy 127.0.0.1:8000
+
+	@not_health not path /health
+	basic_auth @not_health {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		-Server
+	}
+
+	request_body {
+		max_size 10MB
+	}
+
+	log {
+		output file /var/log/caddy/api-prod.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}
+
+staging-api.{$DOMAIN} {
+	reverse_proxy 127.0.0.1:8001
+
+	@not_health not path /health
+	basic_auth @not_health {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		-Server
+	}
+
+	request_body {
+		max_size 10MB
+	}
+
+	log {
+		output file /var/log/caddy/api-staging.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}
