@@ -33,7 +33,7 @@ from api.schemas.predictions import (
     ScreeningStatus,
     Severity,
 )
-from api.schemas.responses import PredictResponse, TreatmentInfo, TreatmentInfoRequest
+from api.schemas.responses import HealthResponse, PredictResponse, TreatmentInfo, TreatmentInfoRequest
 from src.agents.orchestrator import Explainer, Predictor, Retriever, run_screening
 from src.agents.treatment_advisor import TreatmentAdvisorResult, advise
 from src.explainability.explainer import GradCamExplainer
@@ -241,7 +241,17 @@ def create_app(
         if provider is not None:
             provider.shutdown()
 
-    app = FastAPI(title="SkinSure", lifespan=lifespan)
+    app = FastAPI(
+        title="SkinSure",
+        version="0.1.0",
+        description=(
+            "AI-powered skin disease screening API for Indian skin tones "
+            "(Fitzpatrick IV–VI). Combines a 3-backbone deep learning ensemble, "
+            "Grad-CAM explainability, and an agentic clinical summarizer to guide "
+            "patients from image capture to care."
+        ),
+        lifespan=lifespan,
+    )
     app.add_middleware(RequestIDMiddleware)
 
     @app.exception_handler(Exception)
@@ -273,7 +283,13 @@ def create_app(
             {"detail": "Internal Server Error"}, status_code=500, headers=headers
         )
 
-    @app.get("/health")
+    @app.get(
+        "/health",
+        response_model=HealthResponse,
+        summary="Service health check",
+        description="Returns service status, explainer readiness, and release identifiers.",
+        tags=["Operations"],
+    )
     async def health(request: Request) -> dict:
         return {
             "status": "ok",
@@ -284,7 +300,24 @@ def create_app(
             },
         }
 
-    @app.post("/predict", response_model=PredictResponse)
+    @app.post(
+        "/predict",
+        response_model=PredictResponse,
+        summary="Screen a skin lesion",
+        description=(
+            "Upload a skin lesion image with patient metadata for AI screening. "
+            "Returns ensemble predictions, Grad-CAM explainability, a clinical summary, "
+            "and optional treatment advice."
+        ),
+        tags=["Screening"],
+        responses={
+            400: {"description": "Uploaded file is not a valid image"},
+            413: {"description": "Image exceeds 10 MB size limit"},
+            422: {"description": "Invalid patient metadata (e.g. Fitzpatrick type outside IV–VI)"},
+            502: {"description": "Clinical summarizer failed"},
+            503: {"description": "Explainability module not configured"},
+        },
+    )
     async def predict(
         request: Request,
         image: UploadFile = File(...),
@@ -394,17 +427,26 @@ def create_app(
             treatment_info=ti,
         )
 
-    @app.post("/treatment-info", response_model=TreatmentInfo)
+    @app.post(
+        "/treatment-info",
+        response_model=TreatmentInfo,
+        summary="Look up treatment information",
+        description=(
+            "Retrieve RAG-augmented treatment information for a given condition and severity. "
+            "Rejects urgent-severity conditions — consult a dermatologist instead."
+        ),
+        tags=["Screening"],
+        responses={
+            422: {"description": "Urgent severity not allowed, or invalid condition"},
+            502: {"description": "Retrieval or advisory service failed"},
+            503: {"description": "Treatment information service not configured"},
+        },
+    )
     async def treatment_info(
         request: Request,
         body: TreatmentInfoRequest,
         user_id: str = Depends(get_current_user),
     ) -> TreatmentInfo:
-        """Standalone treatment info lookup by condition and severity.
-
-        Rejects urgent conditions — the /predict endpoint already blocks treatment
-        advice for those, and this endpoint honours the same invariant.
-        """
         state = request.app.state
         retriever: Retriever | None = getattr(state, "retriever", None)
         if retriever is None:
