@@ -88,13 +88,23 @@ The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of t
 | Phase 2: Container | **Merged** | Dockerfile layer order fixed, git removed from runtime, --workers 1, docker-compose.prod.yaml |
 | Phase 3: CI/CD + EC2 | **Merged** | deploy.yaml, ec2_deploy.sh, Caddyfile, IAM policies, EC2 setup |
 | Phase 4: Template fallback | **Done** | template_summary.py + circuit breaker + orchestrator fallback |
-| Phase 5: Login, limits, history | **Done** | Auth middleware, rate limits, history endpoints, DynamoDB/S3 data layer |
-| Phase 6: Operations + feedback | Pending merge | PR #5 |
-| Phase 7: Docs + load test | Not started | Runbook, Locust load test |
+| Phase 5: Login, limits, history | **Merged** | Auth middleware, rate limits, history endpoints, DynamoDB/S3 data layer |
+| Phase 6: Operations + feedback | **Done** | Structured logging, feedback endpoint, uptime monitoring |
+| Phase 7: Docs + load test | Pending merge | PR #6 |
+
+### Deployment Phase 6: Operations & Feedback — DONE
+
+- [x] `api/logging_config.py` — structured JSON logging (`JSONFormatter`), CloudWatch-ready single-line JSON
+- [x] `configure_logging()` wired into API lifespan (JSON in prod, human-readable in dev)
+- [x] `api/schemas/feedback.py` — `FeedbackRequest` (up/down + comment), `FeedbackResponse`
+- [x] `api/data/feedback.py` — `FeedbackStore` protocol, `InMemoryFeedbackStore`, `DynamoDBFeedbackStore`
+- [x] `POST /feedback` endpoint — stores rating + comment linked to request_id and git_sha
+- [x] `.github/workflows/uptime.yml` — 15-min health check (staging + prod), auto-opens GitHub Issue on failure (with dedup)
+- [x] Tests in `tests/unit/test_feedback.py` (7 tests: 4 feedback, 3 JSON formatter)
 
 ## Test Count
 
-- **533+ tests** — 0 failures (14 new Phase 5 tests)
+- **534+ tests** — 0 failures
 - Slow tests (checkpoint loading) deselected with `-m "not slow"`
 
 ## Known Gaps

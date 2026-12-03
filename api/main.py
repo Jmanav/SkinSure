@@ -18,9 +18,12 @@ from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 
+from api.data.feedback import FeedbackRecord, InMemoryFeedbackStore
 from api.data.history import HistoryRecord, InMemoryHistoryStore
+from api.logging_config import configure_logging
 from api.middleware.auth import CognitoAuth, get_current_user
 from api.middleware.rate_limiter import InMemoryRateLimiter
+from api.schemas.feedback import FeedbackRequest, FeedbackResponse
 from api.schemas.patient import PatientMetadata
 from api.schemas.predictions import (
     ClinicalSummary,
@@ -207,6 +210,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         load_dotenv(override=True)
+        env = os.environ.get("SKINSURE_ENV", "development")
+        configure_logging(json_output=(env != "development"))
         obs_cfg = get_observability_config()
         provider = configure_tracing(obs_cfg.exporter, service_name=obs_cfg.service_name)
         app.state.tracer = get_tracer(provider)
@@ -230,6 +235,7 @@ def create_app(
 
         app.state.rate_limiter = rate_limiter if rate_limiter is not None else InMemoryRateLimiter()
         app.state.history_store = history_store if history_store is not None else InMemoryHistoryStore()
+        app.state.feedback_store = InMemoryFeedbackStore()
 
         yield
         if provider is not None:
@@ -477,6 +483,23 @@ def create_app(
         store = request.app.state.history_store
         count = await store.delete_user_data(user_id)
         return {"deleted_records": count, "user_id": user_id}
+
+    @app.post("/feedback", response_model=FeedbackResponse)
+    async def submit_feedback(
+        request: Request,
+        body: FeedbackRequest,
+    ) -> FeedbackResponse:
+        record = FeedbackRecord(
+            feedback_id=uuid.uuid4().hex,
+            request_id=body.request_id,
+            user_id="anonymous",
+            rating=body.rating,
+            comment=body.comment,
+            created_at=datetime.now(timezone.utc).isoformat(),
+            version=_git_sha(),
+        )
+        await request.app.state.feedback_store.save(record)
+        return FeedbackResponse(request_id=body.request_id)
 
     return app
 
