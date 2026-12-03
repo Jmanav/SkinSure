@@ -1,6 +1,25 @@
 from pydantic import BaseModel, Field
 
-from api.schemas.predictions import ClinicalSummary, Predictions, ScreeningStatus
+from api.schemas.predictions import (
+    ClinicalSummary,
+    DiseaseClass,
+    Predictions,
+    ScreeningStatus,
+    Severity,
+)
+
+
+class TreatmentInfo(BaseModel):
+    general_info: str = ""
+    common_treatments: list[str] = Field(default_factory=list)
+    when_to_see_doctor: str = ""
+    sources_used: list[str] = Field(default_factory=list)
+    disclaimer: str = "This is general information only. Please consult a dermatologist."
+
+
+class TreatmentInfoRequest(BaseModel):
+    condition: DiseaseClass
+    severity: Severity
 
 
 class PredictResponse(BaseModel):
@@ -12,4 +31,6 @@ class PredictResponse(BaseModel):
     messages: list[str] = Field(default_factory=list)  # why a photo was rejected / needs a retake
     warnings: list[str] = Field(default_factory=list)
     escalated: bool = False                         # a safety rule raised the LLM's severity
+    degraded: bool = False                           # template fallback was used instead of LLM
     treatment_advice_allowed: bool = False
+    treatment_info: TreatmentInfo | None = None     # only when treatment_advice_allowed

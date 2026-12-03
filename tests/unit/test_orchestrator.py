@@ -77,7 +77,8 @@ def test_triage_overrides_a_hedging_llm(make_predictions, make_patient, make_xai
         secondary_label=DiseaseClass.KERATOSIS,
     )
     result, *_ = _screen(
-        _noise_image(), make_patient(), preds, make_xai(), llm_json(severity="routine")
+        _noise_image(), make_patient(), preds, make_xai(),
+        llm_json(severity="routine", summary="The screening suggests melanoma, requiring attention."),
     )
 
     assert result.status is ScreeningStatus.COMPLETED
@@ -128,6 +129,8 @@ def test_result_never_contains_patient_name(make_predictions, make_patient, make
     assert "Asha" not in str(client.calls)
 
 
-def test_llm_failure_propagates(make_predictions, make_patient, make_xai):
-    with pytest.raises(ValueError):
-        _screen(_noise_image(), make_patient(), make_predictions(), make_xai(), "not json")
+def test_llm_failure_uses_template_fallback(make_predictions, make_patient, make_xai):
+    result, _, _, _ = _screen(_noise_image(), make_patient(), make_predictions(), make_xai(), "not json")
+    assert result.status is ScreeningStatus.COMPLETED
+    assert result.degraded is True
+    assert result.summary_source == "template"

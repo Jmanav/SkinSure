@@ -1,0 +1,133 @@
+# Dermatology guidelines for SkinSure RAG corpus.
+# Sources: publicly available clinical guideline summaries.
+# These are general educational references, NOT prescriptions.
+
+- id: guide-bcc-overview
+  condition: Basal_Cell_Carcinoma
+  category: guidelines
+  source: "BAD Guidelines on BCC Management (2021)"
+  text: >
+    Basal cell carcinoma (BCC) is the most common skin cancer worldwide. It arises from
+    the basal layer of the epidermis. BCC is locally invasive but rarely metastasises.
+    Early detection and treatment leads to excellent outcomes. Risk factors include
+    chronic UV exposure, fair skin (though it occurs in all skin types), immunosuppression,
+    and prior radiation therapy. In darker skin tones (Fitzpatrick IV-VI), BCC may present
+    as a pigmented or translucent papule, and can be mistaken for benign lesions.
+
+- id: guide-bcc-referral
+  condition: Basal_Cell_Carcinoma
+  category: guidelines
+  source: "NICE NG12 Suspected Cancer Referral (2023 update)"
+  text: >
+    Any suspected BCC should be referred to a dermatologist. While BCC is slow-growing,
+    delay in treatment can lead to significant local tissue destruction. Urgent referral
+    (2-week wait) is recommended for lesions with features suggestive of BCC including:
+    an ulcerated or non-healing skin lesion, a pearly or waxy bump, or a flat flesh-coloured
+    or brown scar-like lesion. In skin of colour, BCC may appear darker or more pigmented
+    than in lighter skin, potentially mimicking melanoma.
+
+- id: guide-melanoma-overview
+  condition: Melanoma
+  category: guidelines
+  source: "AAD Melanoma Guidelines (2019)"
+  text: >
+    Melanoma is the most dangerous form of skin cancer, arising from melanocytes.
+    Although less common in people with darker skin tones, melanoma in Fitzpatrick IV-VI
+    types tends to be diagnosed at a later stage, leading to poorer outcomes. Acral
+    lentiginous melanoma (on palms, soles, and nail beds) is proportionally more common
+    in darker-skinned individuals. The ABCDE criteria (Asymmetry, Border irregularity,
+    Colour variation, Diameter >6mm, Evolution) remain useful screening indicators.
+
+- id: guide-melanoma-referral
+  condition: Melanoma
+  category: guidelines
+  source: "NICE NG12 Suspected Cancer Referral (2023 update)"
+  text: >
+    Suspected melanoma requires urgent 2-week wait referral. Features warranting referral
+    include: a new or changing mole with ABCDE features, a pigmented lesion that has
+    changed in size, shape, or colour, any lesion with irregular borders or multiple colours.
+    Dermoscopy by a trained clinician improves diagnostic accuracy. For skin of colour,
+    pay particular attention to acral sites (palms, soles, nail beds) where melanoma is
+    more likely.
+
+- id: guide-eczema-overview
+  condition: Eczema
+  category: guidelines
+  source: "NICE CG57 Atopic Eczema in Children, BAD Eczema Guidelines (2021)"
+  text: >
+    Atopic eczema (atopic dermatitis) is a chronic, relapsing inflammatory skin condition.
+    It affects up to 20% of children and 3% of adults globally. In Fitzpatrick IV-VI skin,
+    eczema may appear as darker brown, purple, or grey patches rather than the classic
+    red presentation seen in lighter skin. Post-inflammatory hyperpigmentation and
+    hypopigmentation are common sequelae in darker skin tones and can persist for months
+    after the eczema itself resolves.
+
+- id: guide-eczema-management
+  condition: Eczema
+  category: guidelines
+  source: "BAD Patient Information on Eczema (2023)"
+  text: >
+    Management of eczema follows a stepwise approach. Emollients (moisturisers) are the
+    foundation of treatment and should be used liberally and frequently. Topical
+    corticosteroids are prescribed by doctors for flare management. Trigger avoidance
+    (soaps, detergents, certain fabrics, stress) is important. Patients should consult a
+    dermatologist if eczema does not respond to basic emollient therapy, if it affects
+    sleep or daily activities, or if signs of infection develop (weeping, crusting, fever).
+
+- id: guide-tinea-overview
+  condition: Tinea
+  category: guidelines
+  source: "BAD Guidelines on Fungal Skin Infections (2022)"
+  text: >
+    Tinea (dermatophytosis) is a superficial fungal infection caused by dermatophytes.
+    Common presentations include tinea corporis (body), tinea pedis (feet), tinea cruris
+    (groin), and tinea capitis (scalp). In darker skin tones, the classic annular
+    (ring-shaped) pattern may be less visible, and the lesion borders may appear more
+    hyperpigmented. Post-inflammatory changes are common after treatment.
+
+- id: guide-tinea-management
+  condition: Tinea
+  category: guidelines
+  source: "BAD Patient Information on Fungal Infections (2023)"
+  text: >
+    Most tinea infections respond to topical antifungal treatment prescribed by a doctor.
+    Tinea capitis typically requires systemic (oral) therapy. Good hygiene practices help
+    prevent recurrence: keeping skin dry, avoiding shared towels, wearing breathable
+    fabrics. Patients should see a dermatologist if the infection does not resolve after
+    completing prescribed treatment, if it spreads, or if it involves the scalp or nails.
+
+- id: guide-keratosis-overview
+  condition: Keratosis
+  category: guidelines
+  source: "BAD Patient Information on Actinic Keratosis (2022)"
+  text: >
+    Actinic keratosis (AK) or solar keratosis is a rough, scaly patch on the skin caused
+    by years of sun exposure. While less common in darker skin types, it can still occur,
+    particularly in individuals with chronic sun exposure. AK is considered pre-malignant
+    as a small percentage can progress to squamous cell carcinoma. Seborrhoeic keratosis
+    is a separate, benign condition that is very common and requires no treatment unless
+    symptomatic.
+
+- id: guide-keratosis-referral
+  condition: Keratosis
+  category: guidelines
+  source: "NICE NG12 Suspected Cancer Referral (2023 update)"
+  text: >
+    Actinic keratoses should be monitored and treated if symptomatic or if there is concern
+    about transformation. Referral to dermatology is recommended if there is diagnostic
+    uncertainty (to rule out SCC), if lesions are numerous, or if they are not responding
+    to treatment. Any rapidly growing, painful, or ulcerating keratotic lesion should be
+    assessed urgently to exclude squamous cell carcinoma.
+
+- id: guide-skin-of-colour
+  condition: null
+  category: guidelines
+  source: "IADVL Textbook of Dermatology, 4th Edition"
+  text: >
+    Dermatological conditions in Fitzpatrick skin types IV-VI present differently than in
+    lighter skin. Key differences include: erythema appears as violaceous or dark brown
+    rather than red; post-inflammatory hyperpigmentation is more pronounced and persistent;
+    dermatoscopic features may differ. AI screening tools trained primarily on lighter skin
+    types may have reduced accuracy on darker skin, making purpose-built tools for these
+    populations important. Clinicians should be aware that many dermatology atlases
+    under-represent darker skin tones.

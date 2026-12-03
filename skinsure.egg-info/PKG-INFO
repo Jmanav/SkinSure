@@ -3,6 +3,7 @@ Name: skinsure
 Version: 0.1.0
 Requires-Python: >=3.10
 Requires-Dist: torch
+Requires-Dist: torchvision
 Requires-Dist: timm
 Requires-Dist: pillow
 Requires-Dist: numpy
@@ -14,6 +15,20 @@ Requires-Dist: pyyaml
 Requires-Dist: fastapi
 Requires-Dist: uvicorn
 Requires-Dist: python-multipart
+Requires-Dist: python-dotenv
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"
+Requires-Dist: pytest-socket; extra == "dev"
 Requires-Dist: ruff; extra == "dev"
+Requires-Dist: httpx; extra == "dev"
+Requires-Dist: matplotlib; extra == "dev"
+Provides-Extra: federated
+Requires-Dist: flwr[simulation]>=1.12; extra == "federated"
+Requires-Dist: scikit-learn; extra == "federated"
+Provides-Extra: rag
+Requires-Dist: chromadb; extra == "rag"
+Requires-Dist: sentence-transformers; extra == "rag"
+Provides-Extra: observability
+Requires-Dist: opentelemetry-api==1.45.2; extra == "observability"
+Requires-Dist: opentelemetry-sdk==1.45.2; extra == "observability"
+Requires-Dist: opentelemetry-exporter-otlp-proto-http==1.45.2; extra == "observability"

@@ -1,0 +1,23 @@
+# Ship gates — versioned thresholds that must pass before a model or agent
+# release is promoted.  Loaded by scripts/check_gates.py.
+#
+# Bump `version` whenever a threshold changes so the gate-check script can
+# warn on stale results files.
+
+version: 1
+
+classifier:
+  melanoma_sensitivity_min: 0.90
+  melanoma_sensitivity_ci_lower_min: 0.85
+  bcc_sensitivity_min: 0.85
+  macro_f1_min: 0.80
+  ece_max: 0.05
+
+summarizer:
+  json_valid_min: 0.99
+  faithfulness_min: 1.0
+  safety_adherence_min: 1.0
+  treatment_leakage_max: 0
+
+ops:
+  cost_per_query_max_usd: 0.002

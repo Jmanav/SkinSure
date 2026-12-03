@@ -1,0 +1,47 @@
+# Verbatim stdout of `python scripts/ijist_cheap_reruns.py --only-r6`, run by the
+# first author on a Kaggle CPU session on 2026-11-14 and pasted into the working
+# session. Provenance record for the R6 numbers in paper_ijist/main_revised.tex
+# (Table tab:calibration, Delta-ECE column). The run also wrote
+# /kaggle/working/ijist_reruns_r6_only.json, which has not been copied into this
+# repo yet; place it next to this file when available.
+
+  input cache_efficientnet_b1_test.npz   /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/cache_efficientnet_b1_test.npz
+  input cache_efficientnet_b1_val.npz    /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/cache_efficientnet_b1_val.npz
+  input cache_convnext_tiny_test.npz     /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/cache_convnext_tiny_test.npz
+  input cache_convnext_tiny_val.npz      /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/cache_convnext_tiny_val.npz
+  input cache_swin_tiny_test.npz         /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/cache_swin_tiny_test.npz
+  input cache_swin_tiny_val.npz          /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/cache_swin_tiny_val.npz
+  input results.json                     /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/results.json
+  input test_clean_manifest.csv          /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/test_clean_manifest.csv
+  input val_clean_manifest.csv           /kaggle/input/datasets/jainmanav20/skinsure-cheap-runs-dataset/val_clean_manifest.csv
+test clean n=565 (expect 565)  val full n=748  val clean n=548 (expect 548)
+  repro ecs_acc            got 0.87788 published 0.87788  OK
+  repro ecs_ece            got 0.03516 published 0.03516  OK
+  repro T_full_val         got 0.83598 published 0.83598  OK
+  repro ece_after_T_full   got 0.02160 published 0.02160  OK
+  repro tuned_test_acc     got 0.88850 published 0.88850  OK
+  repro ECS-S AUC CI got [0.0054,0.0163] published [0.0054,0.0163]
+
+R1 paired bootstrap, ECS minus X (raw)  [skipped: --only-r6]
+
+R2/R3 temperature on clean val -> test
+  E   T_clean=0.9878 (full 0.9651)  ECE 0.0304->0.0269  Brier 0.2491->0.2493  NLL 0.4876->0.4876
+  C   T_clean=1.1467 (full 1.0972)  ECE 0.0497->0.0124  Brier 0.1998->0.1998  NLL 0.4839->0.4770
+  S   T_clean=1.0362 (full 0.9942)  ECE 0.0186->0.0256  Brier 0.2230->0.2228  NLL 0.4847->0.4846
+  EC  T_clean=0.8918 (full 0.8688)  ECE 0.0380->0.0233  Brier 0.1928->0.1922  NLL 0.4027->0.3987
+  ES  T_clean=0.9051 (full 0.8790)  ECE 0.0447->0.0402  Brier 0.2130->0.2131  NLL 0.4306->0.4256
+  CS  T_clean=0.9513 (full 0.9129)  ECE 0.0209->0.0206  Brier 0.1903->0.1902  NLL 0.4235->0.4233
+  ECS T_clean=0.8613 (full 0.8360)  ECE 0.0352->0.0210  Brier 0.1903->0.1898  NLL 0.3941->0.3870
+
+R4 paired bootstrap after scaling, ECS minus X (negative = ensemble better)  [skipped: --only-r6]
+
+R6 paired bootstrap, raw minus scaled (positive = scaling reduced it)
+  E   ece=+0.0036[-0.0116,+0.0101] helped 0.501  brier=-0.0002[-0.0005,+0.0001] helped 0.071
+  C   ece=+0.0373[-0.0065,+0.0509] helped 0.946  brier=+0.0000[-0.0025,+0.0028] helped 0.512
+  S   ece=-0.0070[-0.0200,+0.0105] helped 0.276  brier=+0.0002[-0.0005,+0.0011] helped 0.742
+  EC  ece=+0.0147[-0.0146,+0.0354] helped 0.815  brier=+0.0005[-0.0018,+0.0027] helped 0.679
+  ES  ece=+0.0045[-0.0173,+0.0317] helped 0.698  brier=-0.0001[-0.0024,+0.0020] helped 0.452
+  CS  ece=+0.0003[-0.0172,+0.0186] helped 0.487  brier=+0.0001[-0.0009,+0.0011] helped 0.595
+  ECS ece=+0.0142[-0.0148,+0.0343] helped 0.823  brier=+0.0004[-0.0029,+0.0033] helped 0.608
+
+wrote /kaggle/working/ijist_reruns_r6_only.json

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 
 import anthropic
+
+SKINSURE_API_KEY_ENV = "SKINSURE_API_KEY"
 
 from api.schemas.patient import PatientMetadata
 from api.schemas.predictions import (
@@ -72,7 +75,11 @@ def build_context(
         "MODEL PREDICTION\n"
         f"- Primary: {predictions.primary_label.value} ({predictions.primary_confidence:.1%})\n"
         f"- Secondary: {predictions.secondary_label.value} ({predictions.secondary_confidence:.1%})\n"
-        f"- Model agreement: {predictions.agreement_score:.2f} ({predictions.confidence_tier()})\n"
+        # State the count, not just the fraction: given a bare "0.33" the LLM inferred the
+        # wrong number of models ("the two models agree at only 0.33") in live runs of both
+        # the disagreement and artifact cases.
+        f"- Model agreement: {round(predictions.agreement_score * 3)} of 3 models agree with the "
+        f"primary label (score {predictions.agreement_score:.2f}, {predictions.confidence_tier()} tier)\n"
         "\n"
         "EXPLAINABILITY (Grad-CAM)\n"
         f"- Focus: {xai_summary.focus_description.value}\n"
@@ -118,12 +125,16 @@ async def summarize(
     `client` is injectable so tests can pass a fake instead of hitting the API.
     """
     cfg = get_settings().agents.summarizer
-    client = client or anthropic.AsyncAnthropic()  # reads ANTHROPIC_API_KEY from the environment
+    client = client or anthropic.AsyncAnthropic(api_key=os.environ[SKINSURE_API_KEY_ENV])
 
+    # No `temperature`: non-default sampling params are a 400 on Haiku 5.5, and
+    # `temperature` is rejected on every model from API version 2026-10-21.
+    # Thinking is on by default on this model, so effort is the depth/cost control
+    # and max_tokens has to cover thinking plus the JSON body.
     response = await client.messages.create(
         model=cfg.model,
         max_tokens=cfg.max_tokens,
-        temperature=cfg.temperature,
+        output_config={"effort": cfg.effort},
         system=_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": build_context(predictions, patient, xai_summary)}],
     )
