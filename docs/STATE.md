@@ -85,16 +85,16 @@ The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of t
 | Phase | Status | Notes |
 |---|---|---|
 | Phase 1: Model weights out of git | **Merged** | `scripts/deploy/sync_checkpoints.sh` added; tests already skip |
-| Phase 2: Container | **Merged** | Dockerfile layer order fixed, git removed from runtime, --workers 1, docker-compose.prod.yaml added |
-| Phase 3: CI/CD + EC2 | **Done** | deploy.yaml, ec2_deploy.sh, Caddyfile, IAM policies, EC2 setup |
+| Phase 2: Container | **Merged** | Dockerfile layer order fixed, git removed from runtime, --workers 1, docker-compose.prod.yaml |
+| Phase 3: CI/CD + EC2 | **Merged** | deploy.yaml, ec2_deploy.sh, Caddyfile, IAM policies, EC2 setup |
 | Phase 4: Template fallback | **Done** | template_summary.py + circuit breaker + orchestrator fallback |
-| Phase 5: Login, limits, history | Not started | Cognito auth, DynamoDB rate limits, history endpoints |
-| Phase 6: Operations + feedback | ~30% done | X-Request-ID middleware exists; CloudWatch, feedback endpoint, uptime needed |
+| Phase 5: Login, limits, history | **Done** | Auth middleware, rate limits, history endpoints, DynamoDB/S3 data layer |
+| Phase 6: Operations + feedback | Pending merge | PR #5 |
 | Phase 7: Docs + load test | Not started | Runbook, Locust load test |
 
 ## Test Count
 
-- **519 tests** — 0 failures
+- **533+ tests** — 0 failures (14 new Phase 5 tests)
 - Slow tests (checkpoint loading) deselected with `-m "not slow"`
 
 ## Known Gaps
@@ -102,4 +102,4 @@ The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of t
 - `eval.yaml` has placeholder script references (`scripts/run_classifier_eval.py`, `scripts/check_gates.py`)
 - Langfuse integration commented out in docker-compose
 - `deploy/ec2_setup.sh` uses nginx (HTTP only); replaced by `infra/ec2/setup.sh` using Caddy (auto-TLS) in Phase 3
-- `summary_source` ("llm" | "template") exists on orchestrator `ScreeningResult` but is not exposed on `PredictResponse` (only `degraded: bool`)
+- `summary_source` ("llm" | "template") not exposed on `PredictResponse`

@@ -9,14 +9,18 @@ import re
 import subprocess
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import anthropic
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 
+from api.data.history import HistoryRecord, InMemoryHistoryStore
+from api.middleware.auth import CognitoAuth, get_current_user
+from api.middleware.rate_limiter import InMemoryRateLimiter
 from api.schemas.patient import PatientMetadata
 from api.schemas.predictions import (
     ClinicalSummary,
@@ -190,6 +194,8 @@ def create_app(
     explainer: Explainer | None = None,
     client: anthropic.AsyncAnthropic | None = None,
     retriever: object | None = _UNSET,
+    rate_limiter: object | None = None,
+    history_store: object | None = None,
 ) -> FastAPI:
     """Build the app. Dependencies are injectable so tests never load checkpoints or call the API.
 
@@ -212,6 +218,19 @@ def create_app(
             app.state.explainer = explainer
         app.state.client = client
         app.state.retriever = _load_retriever() if retriever is _UNSET else retriever
+
+        pool_id = os.environ.get("COGNITO_USER_POOL_ID", "")
+        client_id_env = os.environ.get("COGNITO_CLIENT_ID", "")
+        region = os.environ.get("COGNITO_REGION", "ap-south-1")
+        if pool_id and client_id_env:
+            app.state.auth = CognitoAuth(region, pool_id, client_id_env)
+        else:
+            app.state.auth = None
+            logger.warning("COGNITO_USER_POOL_ID or COGNITO_CLIENT_ID not set; auth disabled")
+
+        app.state.rate_limiter = rate_limiter if rate_limiter is not None else InMemoryRateLimiter()
+        app.state.history_store = history_store if history_store is not None else InMemoryHistoryStore()
+
         yield
         if provider is not None:
             provider.shutdown()
@@ -264,10 +283,15 @@ def create_app(
         request: Request,
         image: UploadFile = File(...),
         metadata: str = Form(..., description="PatientMetadata as a JSON string"),
+        user_id: str = Depends(get_current_user),
     ) -> PredictResponse:
         state = request.app.state
         if state.explainer is None:
             raise HTTPException(503, "Explainability module is not configured on this server.")
+
+        rl = state.rate_limiter
+        if not await rl.check_user_limit(user_id):
+            raise HTTPException(429, "Daily screening limit reached (5 per day). Please try again tomorrow.")
 
         try:
             patient = PatientMetadata.model_validate_json(metadata)
@@ -323,6 +347,26 @@ def create_app(
             raise HTTPException(502, "The summary service failed; please try again.")
 
         completed = result.status is ScreeningStatus.COMPLETED
+
+        await rl.increment_user(user_id)
+        if not result.degraded:
+            await rl.increment_claude()
+
+        if completed and result.predictions is not None:
+            record = HistoryRecord(
+                record_id=getattr(request.state, "request_id", uuid.uuid4().hex),
+                user_id=user_id,
+                created_at=datetime.now(timezone.utc).isoformat(),
+                condition=result.predictions.primary_label.value,
+                severity=result.summary.severity.value if result.summary else "unknown",
+                confidence=result.predictions.primary_confidence,
+                degraded=result.degraded,
+            )
+            try:
+                await state.history_store.save(record, data)
+            except Exception:
+                logger.warning("Failed to save history record", exc_info=True)
+
         ti = None
         if result.treatment_info is not None:
             ti = TreatmentInfo(
@@ -348,6 +392,7 @@ def create_app(
     async def treatment_info(
         request: Request,
         body: TreatmentInfoRequest,
+        user_id: str = Depends(get_current_user),
     ) -> TreatmentInfo:
         """Standalone treatment info lookup by condition and severity.
 
@@ -414,6 +459,24 @@ def create_app(
             sources_used=result.sources_used,
             disclaimer=result.disclaimer,
         )
+
+    @app.get("/history")
+    async def get_history(
+        request: Request,
+        user_id: str = Depends(get_current_user),
+        limit: int = 50,
+    ) -> list[HistoryRecord]:
+        store = request.app.state.history_store
+        return await store.list_records(user_id, limit=min(limit, 100))
+
+    @app.delete("/me/data")
+    async def delete_my_data(
+        request: Request,
+        user_id: str = Depends(get_current_user),
+    ) -> dict:
+        store = request.app.state.history_store
+        count = await store.delete_user_data(user_id)
+        return {"deleted_records": count, "user_id": user_id}
 
     return app
 
