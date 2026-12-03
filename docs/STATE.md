@@ -84,13 +84,13 @@ The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of t
 
 | Phase | Status | Notes |
 |---|---|---|
-| Phase 1: Model weights out of git | **Merged** | `scripts/deploy/sync_checkpoints.sh` added; tests already skip |
-| Phase 2: Container | **Merged** | Dockerfile layer order fixed, git removed from runtime, --workers 1, docker-compose.prod.yaml |
+| Phase 1: Model weights out of git | **Merged** | `scripts/deploy/sync_checkpoints.sh` added |
+| Phase 2: Container | **Merged** | Dockerfile layer order, --workers 1, docker-compose.prod.yaml |
 | Phase 3: CI/CD + EC2 | **Merged** | deploy.yaml, ec2_deploy.sh, Caddyfile, IAM policies, EC2 setup |
 | Phase 4: Template fallback | **Done** | template_summary.py + circuit breaker + orchestrator fallback |
-| Phase 5: Login, limits, history | **Merged** | Auth middleware, rate limits, history endpoints, DynamoDB/S3 data layer |
-| Phase 6: Operations + feedback | **Done** | Structured logging, feedback endpoint, uptime monitoring |
-| Phase 7: Docs + load test | Pending merge | PR #6 |
+| Phase 5: Login, limits, history | **Merged** | Auth middleware, rate limits, history endpoints, DynamoDB/S3 |
+| Phase 6: Operations + feedback | **Merged** | Structured logging, feedback endpoint, uptime monitoring |
+| Phase 7: Docs + load test | **Done** | Locust load test, ops runbook, OpenAPI enhancements |
 
 ### Deployment Phase 6: Operations & Feedback — DONE
 
@@ -102,9 +102,17 @@ The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of t
 - [x] `.github/workflows/uptime.yml` — 15-min health check (staging + prod), auto-opens GitHub Issue on failure (with dedup)
 - [x] Tests in `tests/unit/test_feedback.py` (7 tests: 4 feedback, 3 JSON formatter)
 
+### Deployment Phase 7: Docs & Load Test — DONE
+
+- [x] `tests/load/locustfile.py` — Locust load test: health (weight 3), feedback (weight 2), predict (weight 1)
+- [x] `pyproject.toml` — `load = ["locust"]` optional dependency group
+- [x] `docs/RUNBOOK.md` — operations runbook (deploy, rollback, incidents, secrets, scaling, commands)
+- [x] OpenAPI docs: `HealthResponse` model, endpoint summaries/descriptions/tags/error responses
+- [x] `api/schemas/responses.py` — `ReleaseID`, `HealthResponse` models with examples
+
 ## Test Count
 
-- **534+ tests** — 0 failures
+- **541+ tests** — 0 failures
 - Slow tests (checkpoint loading) deselected with `-m "not slow"`
 
 ## Known Gaps

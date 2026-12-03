@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.schemas.predictions import (
     ClinicalSummary,
@@ -7,6 +7,25 @@ from api.schemas.predictions import (
     ScreeningStatus,
     Severity,
 )
+
+
+class ReleaseID(BaseModel):
+    git_sha: str
+    prompt_version: str
+
+
+class HealthResponse(BaseModel):
+    status: str
+    explainer_ready: bool
+    release_id: ReleaseID
+
+    model_config = ConfigDict(json_schema_extra={
+        "example": {
+            "status": "ok",
+            "explainer_ready": True,
+            "release_id": {"git_sha": "abc1234", "prompt_version": "e7f3a1b2"},
+        }
+    })
 
 
 class TreatmentInfo(BaseModel):
@@ -20,6 +39,10 @@ class TreatmentInfo(BaseModel):
 class TreatmentInfoRequest(BaseModel):
     condition: DiseaseClass
     severity: Severity
+
+    model_config = ConfigDict(json_schema_extra={
+        "example": {"condition": "melanoma", "severity": "moderate"},
+    })
 
 
 class PredictResponse(BaseModel):

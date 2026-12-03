@@ -40,6 +40,7 @@ rag = [
     "chromadb",
     "sentence-transformers",
 ]
+load = ["locust"]
 observability = [
     "opentelemetry-api==1.45.2",
     "opentelemetry-sdk==1.45.2",
