@@ -82,7 +82,7 @@ Each step says which code phase needs it. Claude Code will remind you.
 | Phase | Status | Notes |
 |---|---|---|
 | 1 | **Done** | No `.pth` in git history; `scripts/deploy/sync_checkpoints.sh` added; tests already skip |
-| 2 | ~80% done | `docker/Dockerfile` and `.dockerignore` exist; `GIT_SHA` build arg fix applied; needs compose prod file |
+| 2 | **Done** | Dockerfile layer order fixed, git removed from runtime, `--workers 1`, `docker-compose.prod.yaml` added |
 | 3 | ~20% done | `ci.yaml` (PR tests) exists; deploy workflow, Caddy setup, IAM policies, deploy script all needed |
 | 4 | **Done** | `template_summary.py` + circuit breaker + orchestrator fallback + tests. Gap: `summary_source` not on API response |
 | 5 | Not started | Auth, limits, history, DynamoDB, Cognito |

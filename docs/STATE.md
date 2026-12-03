@@ -85,7 +85,7 @@ The existing P6/P7 were preliminary; `DEPLOYMENT_PLAN.md` is now the source of t
 | Phase | Status | Notes |
 |---|---|---|
 | Phase 1: Model weights out of git | **Done** | No .pth in git history; `scripts/deploy/sync_checkpoints.sh` added; tests already skip |
-| Phase 2: Container | ~80% done | Dockerfile exists; GIT_SHA build arg fix applied; needs prod compose file |
+| Phase 2: Container | **Done** | Dockerfile layer order fixed, git removed from runtime, --workers 1, docker-compose.prod.yaml added |
 | Phase 3: CI/CD + EC2 | ~20% done | ci.yaml exists; deploy workflow, Caddy, IAM policies needed |
 | Phase 4: Template fallback | **Done** | template_summary.py + circuit breaker + orchestrator fallback. Gap: `summary_source` not on PredictResponse |
 | Phase 5: Login, limits, history | Not started | Cognito auth, DynamoDB rate limits, history endpoints |

@@ -1,0 +1,24 @@
+# Production / staging compose for EC2 deployment.
+# Usage:
+#   SKINSURE_ENV=staging SKINSURE_TAG=abc1234 docker compose -f docker/docker-compose.prod.yaml up -d
+#   SKINSURE_ENV=prod    SKINSURE_TAG=abc1234 docker compose -f docker/docker-compose.prod.yaml up -d
+#
+# Both environments run on the same host; staging binds :8001, prod binds :8000.
+# Loopback-only — Caddy (Phase 3) terminates TLS and proxies.
+
+services:
+  api:
+    image: "${ECR_REPO:-skinsure}:${SKINSURE_TAG:-latest}"
+    ports:
+      - "127.0.0.1:${SKINSURE_PORT:-8000}:8000"
+    env_file:
+      - "/opt/skinsure/.env.${SKINSURE_ENV:-prod}"
+    environment:
+      - SKINSURE_ENV=${SKINSURE_ENV:-prod}
+    mem_limit: 3g
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
