@@ -4,6 +4,8 @@ venv/
 .claude/
 data/raw/
 data/processed/
+data/eval/
+data/splits/
 .nb1out/
 models/baselines/
 models/federated/
