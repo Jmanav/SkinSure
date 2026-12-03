@@ -38,3 +38,13 @@ jobs:
 
       - name: Run tests
         run: pytest tests/ -m "not slow" --disable-socket --allow-hosts=127.0.0.1 -q
+
+  docker-build:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image (no push)
+        run: docker build -f docker/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t skinsure:test .

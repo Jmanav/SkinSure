@@ -87,6 +87,25 @@ CHECKPOINTS_S3_URI=s3://skinsure-models-<yourname>/checkpoints/ bash scripts/dep
 # Tests that need real checkpoints skip automatically when the files are absent.
 ```
 
+### Deployment (Phase 3+)
+
+```bash
+# CI/CD is automatic: push to main → test → build → ECR → staging → (approve) → prod.
+# Rollback via workflow_dispatch: pick a SHA and target (staging/prod).
+# Manual deploy on EC2 (via SSM Session Manager):
+/opt/skinsure/ec2_deploy.sh <sha> <env>   # env = staging | prod
+
+# EC2 instance setup (run once as root):
+bash infra/ec2/setup.sh
+
+# Key files:
+#   infra/caddy/Caddyfile          — reverse proxy config (auto-TLS)
+#   infra/aws/*.json               — IAM policies (ACCOUNT_ID placeholders)
+#   infra/ec2/setup.sh             — instance bootstrap (Docker, Caddy, swap)
+#   scripts/deploy/ec2_deploy.sh   — per-deploy: SSM secrets, pull, compose, health check
+#   docker/docker-compose.prod.yaml — parameterised staging/prod compose
+```
+
 ---
 
 ## Design Invariants
@@ -113,8 +132,10 @@ CHECKPOINTS_S3_URI=s3://skinsure-models-<yourname>/checkpoints/ bash scripts/dep
 | xAI | Grad-CAM first; SHAP, LIME later (planned) |
 | Federated learning | Flower (`flwr`) FedAvg — Phases 0–2 done; see `fedler.md` |
 | Differential privacy | Deferred to Phase 3 — see `fedler.md` |
-| Containerisation | Docker + docker-compose (planned) |
-| CI/CD | GitHub Actions (planned) |
+| Containerisation | Docker + docker-compose |
+| CI/CD | GitHub Actions → ECR → SSM → EC2 |
+| Reverse proxy | Caddy (auto-TLS via Let's Encrypt) |
+| Infrastructure | EC2 t3a.large, ap-south-1; IAM policies in `infra/aws/` |
 
 ---
 

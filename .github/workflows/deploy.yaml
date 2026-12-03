@@ -1,0 +1,261 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Image SHA to deploy (for rollbacks)"
+        required: true
+        type: string
+      target:
+        description: "Deploy target"
+        required: true
+        type: choice
+        options:
+          - staging
+          - prod
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPOSITORY: skinsure-api
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Test (skip on manual dispatch — the image was already tested when built)
+  # ---------------------------------------------------------------------------
+  test:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install CPU-only PyTorch
+        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install project (editable + dev extras)
+        run: pip install -e ".[dev]"
+
+      - name: Lint (ruff check)
+        run: ruff check .
+
+      - name: Format check (ruff format)
+        run: ruff format --check .
+
+      - name: Run tests
+        run: pytest tests/ -m "not slow" --disable-socket --allow-hosts=127.0.0.1 -q
+
+  # ---------------------------------------------------------------------------
+  # 2. Build, push to ECR
+  # ---------------------------------------------------------------------------
+  build-and-push:
+    needs: test
+    if: always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      image: ${{ steps.image.outputs.uri }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine SHA
+        id: sha
+        run: |
+          SHA="${{ inputs.sha || github.sha }}"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "Deploying SHA: ${SHA}"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set image URI
+        id: image
+        run: |
+          IMAGE="${{ steps.ecr-login.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.sha.outputs.sha }}"
+          echo "uri=${IMAGE}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync model checkpoints from S3
+        run: |
+          aws s3 sync "${{ vars.CHECKPOINTS_S3_URI }}" models/checkpoints/ \
+            --exclude "*" --include "*.pth"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ steps.image.outputs.uri }}
+          build-args: GIT_SHA=${{ steps.sha.outputs.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ---------------------------------------------------------------------------
+  # 3. Deploy to staging
+  # ---------------------------------------------------------------------------
+  deploy-staging:
+    needs: build-and-push
+    if: inputs.target != 'prod'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ needs.build-and-push.outputs.sha }}
+
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy via SSM
+        id: ssm
+        run: |
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[\"/opt/skinsure/ec2_deploy.sh ${{ needs.build-and-push.outputs.sha }} staging\"]" \
+            --timeout-seconds 300 \
+            --output text \
+            --query "Command.CommandId")
+          echo "command_id=${COMMAND_ID}" >> "$GITHUB_OUTPUT"
+          echo "SSM Command ID: ${COMMAND_ID}"
+
+      - name: Wait for SSM command
+        run: |
+          for i in $(seq 1 30); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "${{ steps.ssm.outputs.command_id }}" \
+              --instance-id "${{ vars.EC2_INSTANCE_ID }}" \
+              --query "Status" --output text 2>/dev/null || echo "Pending")
+            echo "Attempt ${i}/30: ${STATUS}"
+            case "${STATUS}" in
+              Success) exit 0 ;;
+              Failed|TimedOut|Cancelled)
+                aws ssm get-command-invocation \
+                  --command-id "${{ steps.ssm.outputs.command_id }}" \
+                  --instance-id "${{ vars.EC2_INSTANCE_ID }}" \
+                  --query "StandardErrorContent" --output text
+                exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for SSM command"
+          exit 1
+
+      - name: Smoke test staging
+        run: |
+          EXPECTED="${{ needs.build-and-push.outputs.sha }}"
+          for i in $(seq 1 6); do
+            RESPONSE=$(curl -sf "${{ vars.STAGING_URL }}/health" 2>/dev/null || true)
+            if [ -n "${RESPONSE}" ]; then
+              ACTUAL=$(echo "${RESPONSE}" | jq -r '.release_id.git_sha')
+              echo "Health check ${i}/6: git_sha=${ACTUAL}"
+              if [ "${ACTUAL}" = "${EXPECTED}" ]; then
+                echo "Staging smoke test passed"
+                exit 0
+              fi
+            else
+              echo "Health check ${i}/6: no response"
+            fi
+            sleep 10
+          done
+          echo "Smoke test failed: expected SHA ${EXPECTED}"
+          exit 1
+
+  # ---------------------------------------------------------------------------
+  # 4. Promote to production (manual approval via GitHub Environment)
+  # ---------------------------------------------------------------------------
+  deploy-prod:
+    needs: [build-and-push, deploy-staging]
+    if: always() && needs.build-and-push.result == 'success' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped') && inputs.target != 'staging'
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy via SSM
+        id: ssm
+        run: |
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[\"/opt/skinsure/ec2_deploy.sh ${{ needs.build-and-push.outputs.sha }} prod\"]" \
+            --timeout-seconds 300 \
+            --output text \
+            --query "Command.CommandId")
+          echo "command_id=${COMMAND_ID}" >> "$GITHUB_OUTPUT"
+          echo "SSM Command ID: ${COMMAND_ID}"
+
+      - name: Wait for SSM command
+        run: |
+          for i in $(seq 1 30); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "${{ steps.ssm.outputs.command_id }}" \
+              --instance-id "${{ vars.EC2_INSTANCE_ID }}" \
+              --query "Status" --output text 2>/dev/null || echo "Pending")
+            echo "Attempt ${i}/30: ${STATUS}"
+            case "${STATUS}" in
+              Success) exit 0 ;;
+              Failed|TimedOut|Cancelled)
+                aws ssm get-command-invocation \
+                  --command-id "${{ steps.ssm.outputs.command_id }}" \
+                  --instance-id "${{ vars.EC2_INSTANCE_ID }}" \
+                  --query "StandardErrorContent" --output text
+                exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "Timed out waiting for SSM command"
+          exit 1
+
+      - name: Smoke test production
+        run: |
+          EXPECTED="${{ needs.build-and-push.outputs.sha }}"
+          for i in $(seq 1 6); do
+            RESPONSE=$(curl -sf "${{ vars.PROD_URL }}/health" 2>/dev/null || true)
+            if [ -n "${RESPONSE}" ]; then
+              ACTUAL=$(echo "${RESPONSE}" | jq -r '.release_id.git_sha')
+              echo "Health check ${i}/6: git_sha=${ACTUAL}"
+              if [ "${ACTUAL}" = "${EXPECTED}" ]; then
+                echo "Production smoke test passed"
+                exit 0
+              fi
+            else
+              echo "Health check ${i}/6: no response"
+            fi
+            sleep 10
+          done
+          echo "Smoke test failed: expected SHA ${EXPECTED}"
+          exit 1
