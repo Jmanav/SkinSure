@@ -14,6 +14,17 @@ from flwr.common import Metrics
 from flwr.server import ServerApp, ServerAppComponents, ServerConfig
 from flwr.server.strategy import FedAvg
 
+from src.training.train_utils import set_seed
+
+
+def fit_config(server_round: int) -> dict[str, Any]:
+    """Per-round fit config sent to every client.
+
+    ``server_round`` lets each client derive a fresh per-round seed
+    (see ``src.federated.client.round_seed``).
+    """
+    return {"server_round": server_round}
+
 
 def weighted_average(metrics: list[tuple[int, Metrics]]) -> Metrics:
     """Aggregate evaluation metrics weighted by number of examples."""
@@ -41,6 +52,8 @@ def server_fn(context: fl.common.Context) -> ServerAppComponents:
     min_fit_clients = int(cfg.get("min-fit-clients", 3))
     min_evaluate_clients = int(cfg.get("min-evaluate-clients", 3))
     min_available_clients = int(cfg.get("min-available-clients", 3))
+    # Seeds `random`, which Flower's client manager uses to sample clients.
+    set_seed(int(cfg.get("seed", 42)))
 
     strategy = FedAvg(
         fraction_fit=fraction_fit,
@@ -49,6 +62,7 @@ def server_fn(context: fl.common.Context) -> ServerAppComponents:
         min_evaluate_clients=min_evaluate_clients,
         min_available_clients=min_available_clients,
         evaluate_metrics_aggregation_fn=weighted_average,
+        on_fit_config_fn=fit_config,
     )
 
     config = ServerConfig(num_rounds=num_rounds)

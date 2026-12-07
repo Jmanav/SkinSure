@@ -6,9 +6,15 @@ Usage:
         --shard-dir data/splits/shards/noniid \
         --backbone efficientnet \
         --num-rounds 5 \
-        --local-epochs 2
+        --local-epochs 2 \
+        --seed 42
 
-Evaluates the final global model on data/splits/global_test.csv.
+Evaluates the final global model on data/splits/global_test.csv and writes
+<output>/results_federated_<backbone>_seed<seed>.json plus the checkpoint
+<output>/<backbone>_federated_seed<seed>.pth.
+
+Only floating-point state_dict entries are exchanged/aggregated; integer
+buffers (BatchNorm num_batches_tracked) stay local. See src/federated/params.py.
 """
 from __future__ import annotations
 
@@ -16,18 +22,22 @@ import argparse
 import csv
 import shutil
 import tempfile
-from collections import Counter, OrderedDict
+import time
 from pathlib import Path
 
-import numpy as np
 import torch
-import torch.nn as nn
 
 import flwr as fl
 from flwr.common import ndarrays_to_parameters, parameters_to_ndarrays
 from flwr.server.strategy import FedAvg
 
-from src.federated.server import weighted_average
+from src.federated.params import (
+    exchanged_keys,
+    get_exchanged_ndarrays,
+    local_only_keys,
+    set_exchanged_ndarrays,
+)
+from src.federated.server import fit_config, weighted_average
 
 
 class FedAvgWithCheckpoint(FedAvg):
@@ -44,15 +54,18 @@ class FedAvgWithCheckpoint(FedAvg):
         return aggregated
 
 
+from src.training.run_results import (
+    csv_path_parts,
+    evaluate_on_csv,
+    resolve_csv_path,
+    write_results_json,
+)
 from src.training.train_utils import (
-    build_loss_weights,
-    build_optimizer,
+    EXPECTED_CLASSES,
     create_model,
-    evaluate,
-    get_train_transform,
     get_val_transform,
     make_dataloader,
-    train_one_epoch,
+    set_seed,
 )
 
 
@@ -60,7 +73,11 @@ _SIM_CONFIG: dict = {}
 
 
 def _make_client_data(data_dir: Path, shard_csv: Path) -> tuple[str, str]:
-    """Copy shard images into a temp train/val split and return the paths."""
+    """Copy shard images into a temp train/val split and return the paths.
+
+    The split is fixed by each image's original folder (train/ vs val/), so it
+    does not depend on the seed.
+    """
     with open(shard_csv, newline="") as f:
         shard_paths = {row["path"] for row in csv.DictReader(f)}
 
@@ -69,10 +86,10 @@ def _make_client_data(data_dir: Path, shard_csv: Path) -> tuple[str, str]:
     val_dir = work_dir / "val"
 
     for path_str in shard_paths:
-        src = data_dir / path_str
+        src = resolve_csv_path(data_dir, path_str)
         if not src.exists():
             continue
-        parts = Path(path_str).parts
+        parts = csv_path_parts(path_str)
         original_split = parts[0]
         label = parts[1]
         dest_root = train_dir if original_split == "train" else val_dir
@@ -87,7 +104,7 @@ def _make_client_data(data_dir: Path, shard_csv: Path) -> tuple[str, str]:
 
 def client_fn(cid: str) -> fl.client.NumPyClient:
     """Factory for flower's start_simulation - creates one hospital client."""
-    from src.federated.client import SkinSureClient
+    from src.federated.client import SkinSureClient, client_seed
 
     cfg = _SIM_CONFIG
     partition_id = int(cid)
@@ -99,6 +116,10 @@ def client_fn(cid: str) -> fl.client.NumPyClient:
     train_dir, val_dir = _make_client_data(Path(cfg["data_dir"]), shard_csv)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    # Clients run in their own (Ray) processes, so they must seed themselves.
+    # The local model's float weights are overwritten by the server's on every
+    # fit/evaluate; seeding here only fixes its never-exchanged buffers/init.
+    set_seed(client_seed(cfg["seed"], partition_id))
     model = create_model(cfg["backbone"], num_classes=5, pretrained=False)
     model = model.to(device)
 
@@ -115,46 +136,9 @@ def client_fn(cid: str) -> fl.client.NumPyClient:
         local_epochs=cfg["local_epochs"],
         batch_size=cfg["batch_size"],
         lr=cfg["lr"],
+        seed=cfg["seed"],
+        client_index=partition_id,
     )
-
-
-def evaluate_global_model(
-    model: nn.Module,
-    data_dir: Path,
-    test_csv: Path,
-    device: torch.device,
-) -> dict:
-    """Evaluate the global model on the held-out global test set."""
-    with open(test_csv, newline="") as f:
-        test_paths = {row["path"] for row in csv.DictReader(f)}
-
-    work_dir = Path(tempfile.mkdtemp(prefix="fl_eval_"))
-    test_dir = work_dir / "test"
-
-    for path_str in test_paths:
-        src = data_dir / path_str
-        if not src.exists():
-            continue
-        parts = Path(path_str).parts
-        label = parts[1]
-        dest_dir = test_dir / label
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / src.name
-        if not dest.exists():
-            shutil.copy2(str(src), str(dest))
-
-    loader, classes = make_dataloader(
-        str(test_dir), get_val_transform(224),
-        batch_size=16, is_train=False,
-    )
-
-    class_counts = Counter(loader.dataset.targets)
-    weights = build_loss_weights(class_counts, classes, device)
-    criterion = nn.CrossEntropyLoss(weight=weights)
-
-    metrics = evaluate(model, loader, criterion, device, classes, use_amp=False)
-    shutil.rmtree(work_dir, ignore_errors=True)
-    return metrics
 
 
 def main() -> None:
@@ -169,7 +153,14 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--test-set", type=Path, default=Path("data/splits/global_test.csv"))
     parser.add_argument("--output", type=Path, default=Path("models/federated"))
+    parser.add_argument("--seed", type=int, default=42,
+                        help="Training-randomness seed (model init, sampling, augmentation, "
+                             "client sampling). Split CSVs and shards are fixed files and "
+                             "are not affected.")
     args = parser.parse_args()
+
+    started_at = time.time()
+    set_seed(args.seed)
 
     global _SIM_CONFIG
     _SIM_CONFIG = {
@@ -179,12 +170,15 @@ def main() -> None:
         "local_epochs": args.local_epochs,
         "batch_size": args.batch_size,
         "lr": args.lr,
+        "seed": args.seed,
     }
 
+    # Seeded above: fixes the randomly initialised classifier head of the
+    # global starting point (the backbone comes from pretrained weights).
     initial_model = create_model(args.backbone, num_classes=5, pretrained=True)
-    initial_params = ndarrays_to_parameters(
-        [val.cpu().numpy() for val in initial_model.state_dict().values()]
-    )
+    initial_params = ndarrays_to_parameters(get_exchanged_ndarrays(initial_model))
+    n_exchanged = len(exchanged_keys(initial_model))
+    n_local = len(local_only_keys(initial_model))
 
     strategy = FedAvgWithCheckpoint(
         fraction_fit=1.0,
@@ -194,6 +188,7 @@ def main() -> None:
         min_available_clients=3,
         initial_parameters=initial_params,
         evaluate_metrics_aggregation_fn=weighted_average,
+        on_fit_config_fn=fit_config,
     )
 
     client_resources = {"num_cpus": 1, "num_gpus": 0.0}
@@ -201,8 +196,10 @@ def main() -> None:
         client_resources["num_gpus"] = 0.33
 
     print(f"Starting FL simulation: {args.backbone}, {args.num_rounds} rounds, "
-          f"{args.local_epochs} local epochs, 3 hospitals")
+          f"{args.local_epochs} local epochs, 3 hospitals, seed {args.seed}")
     print(f"Shard dir: {args.shard_dir}")
+    print(f"Exchanged state_dict entries: {n_exchanged} float; "
+          f"{n_local} integer/bool buffers kept local")
     print(f"Client resources: {client_resources}\n")
 
     history = fl.simulation.start_simulation(
@@ -219,26 +216,30 @@ def main() -> None:
             if vals:
                 last_round, last_val = vals[-1]
                 print(f"  Round {last_round} {key}: {last_val:.4f}")
+    rounds_completed = max((r for r, _ in history.losses_distributed), default=0)
+
+    if strategy.latest_parameters is None:
+        raise RuntimeError(
+            "No aggregated parameters were produced (every round failed?). "
+            "Refusing to evaluate an untrained model."
+        )
 
     print("\n--- Evaluating final global model on global test set ---")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = create_model(args.backbone, num_classes=5, pretrained=False)
-
-    final_ndarrays = None
-    if strategy.latest_parameters is not None:
-        final_ndarrays = parameters_to_ndarrays(strategy.latest_parameters)
-
-    if final_ndarrays is not None:
-        state_dict = OrderedDict(
-            (k, torch.tensor(np.array(v), dtype=param.dtype))
-            for (k, param), v in zip(model.state_dict().items(), final_ndarrays)
-        )
-        model.load_state_dict(state_dict, strict=True)
-
+    # Load the aggregated float tensors by key; the fresh model's own integer
+    # buffers are left untouched (they were never aggregated).
+    set_exchanged_ndarrays(model, parameters_to_ndarrays(strategy.latest_parameters))
     model = model.to(device)
-    test_metrics = evaluate_global_model(model, args.data_dir, args.test_set, device)
 
-    print(f"\nFederated Results ({args.backbone}, {args.num_rounds} rounds):")
+    # Clients index classes via ImageFolder, i.e. sorted folder names, and
+    # make_dataloader enforces that the set equals EXPECTED_CLASSES.
+    classes = sorted(EXPECTED_CLASSES)
+    evaluation = evaluate_on_csv(model, args.data_dir, args.test_set, classes, device)
+    test_metrics = evaluation["metrics"]
+
+    print(f"\nFederated Results ({args.backbone}, {rounds_completed} rounds, "
+          f"seed {args.seed}, {evaluation['n_test']} test images):")
     print(f"  Test acc:             {test_metrics['val_acc']*100:.2f}%")
     print(f"  Melanoma sensitivity: {test_metrics['melanoma_sensitivity']*100:.2f}%")
     print(f"  BCC sensitivity:      {test_metrics['bcc_sensitivity']*100:.2f}%")
@@ -247,21 +248,45 @@ def main() -> None:
     for cls, sens in sorted(test_metrics["per_class_sensitivity"].items()):
         print(f"    {cls:<25} {sens*100:.2f}%")
 
+    shard_strategy = (args.shard_dir.name if args.shard_dir.name in ("iid", "noniid")
+                      else str(args.shard_dir))
+    fl_config = {
+        "num_rounds": args.num_rounds,
+        "rounds_completed": rounds_completed,
+        "local_epochs": args.local_epochs,
+        "strategy": "FedAvg",
+        "num_clients": 3,
+        "shard_strategy": shard_strategy,
+        "exchanged_state_entries": n_exchanged,
+        "local_only_state_entries": n_local,
+        "client_seeds": "seed*1000 + client_index; per round: client_seed*1000 + server_round",
+    }
+
     args.output.mkdir(parents=True, exist_ok=True)
-    save_path = args.output / f"{args.backbone}_federated.pth"
+    save_path = args.output / f"{args.backbone}_federated_seed{args.seed}.pth"
     torch.save({
         "model_state": model.state_dict(),
         "backbone": args.backbone,
+        "classes": classes,
+        "seed": args.seed,
         "test_metrics": test_metrics,
-        "fl_config": {
-            "num_rounds": args.num_rounds,
-            "local_epochs": args.local_epochs,
-            "strategy": "FedAvg",
-            "num_clients": 3,
-            "shard_strategy": args.shard_dir.parent.name if args.shard_dir.parent.name in ("iid", "noniid") else str(args.shard_dir),
-        },
+        "fl_config": fl_config,
     }, save_path)
     print(f"\nSaved to {save_path}")
+
+    results_path = write_results_json(
+        args.output,
+        run="federated",
+        backbone=args.backbone,
+        seed=args.seed,
+        test_set=args.test_set,
+        classes=classes,
+        evaluation=evaluation,
+        config={**vars(args), **fl_config},
+        started_at=started_at,
+        device=device,
+    )
+    print(f"Results JSON: {results_path}")
 
 
 if __name__ == "__main__":

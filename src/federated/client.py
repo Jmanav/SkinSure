@@ -8,7 +8,7 @@ See fedler.md Phase 2 for design rationale.
 """
 from __future__ import annotations
 
-from collections import Counter, OrderedDict
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,8 @@ import flwr as fl
 from flwr.client import ClientApp, NumPyClient
 from flwr.common import Context
 
+from src.federated.params import get_exchanged_ndarrays, set_exchanged_ndarrays
+from src.training.run_results import csv_path_parts, resolve_csv_path
 from src.training.train_utils import (
     build_loss_weights,
     build_optimizer,
@@ -29,9 +31,25 @@ from src.training.train_utils import (
     get_train_transform,
     get_val_transform,
     make_dataloader,
+    make_generator,
+    set_seed,
     train_one_epoch,
     EXPECTED_CLASSES,
 )
+
+
+def client_seed(seed: int, client_index: int) -> int:
+    """Per-client seed derived from the run seed (unique for < 1000 clients)."""
+    return seed * 1000 + client_index
+
+
+def round_seed(seed: int, client_index: int, server_round: int) -> int:
+    """Per-client, per-round seed (unique for < 1000 clients and < 1000 rounds).
+
+    Simulation clients are rebuilt every round, so seeding only at construction
+    would replay the identical sampling/augmentation stream in every round.
+    """
+    return client_seed(seed, client_index) * 1000 + server_round
 
 
 class SkinSureClient(NumPyClient):
@@ -47,21 +65,30 @@ class SkinSureClient(NumPyClient):
         local_epochs: int = 2,
         batch_size: int = 16,
         lr: float = 2e-4,
+        seed: int = 42,
+        client_index: int = 0,
     ) -> None:
         self.model = model
         self.device = device
         self.classes = classes
         self.local_epochs = local_epochs
         self.lr = lr
+        self.seed = seed
+        self.client_index = client_index
 
+        # The local train/val split is fixed by the shard CSV (original
+        # train/ vs val/ folder), not random; the seed drives sampling order,
+        # augmentation and dropout only.
+        self.train_generator = make_generator(client_seed(seed, client_index))
         img_size = 224
         self.train_loader, _ = make_dataloader(
             train_dir, get_train_transform(img_size),
-            batch_size=batch_size, is_train=True,
+            batch_size=batch_size, is_train=True, generator=self.train_generator,
         )
         self.val_loader, _ = make_dataloader(
             val_dir, get_val_transform(img_size),
             batch_size=batch_size, is_train=False,
+            generator=make_generator(client_seed(seed, client_index)),
         )
 
         class_counts = Counter(self.train_loader.dataset.targets)
@@ -69,20 +96,27 @@ class SkinSureClient(NumPyClient):
         self.criterion = nn.CrossEntropyLoss(weight=weights_tensor, label_smoothing=0.1)
 
     def get_parameters(self, config: dict[str, Any]) -> list[np.ndarray]:
-        return [val.cpu().numpy() for val in self.model.state_dict().values()]
+        """Floating-point state_dict entries only (see src/federated/params.py)."""
+        return get_exchanged_ndarrays(self.model)
 
     def set_parameters(self, parameters: list[np.ndarray]) -> None:
-        state_dict = OrderedDict(
-            (k, torch.tensor(v, dtype=param.dtype))
-            for (k, param), v in zip(self.model.state_dict().items(), parameters)
-        )
-        self.model.load_state_dict(state_dict, strict=True)
+        """Load the exchanged float entries; integer buffers stay local.
+
+        Raises ValueError if ``parameters`` does not match the exchanged key list.
+        """
+        set_exchanged_ndarrays(self.model, parameters)
 
     def fit(
         self, parameters: list[np.ndarray], config: dict[str, Any]
     ) -> tuple[list[np.ndarray], int, dict[str, Any]]:
         self.set_parameters(parameters)
         self.model.to(self.device)
+
+        server_round = config.get("server_round")
+        if server_round is not None:
+            rs = round_seed(self.seed, self.client_index, int(server_round))
+            set_seed(rs)  # dropout / drop-path / main-process augmentation
+            self.train_generator.manual_seed(rs)  # sampler order + worker seeds
 
         optimizer = build_optimizer(
             self.model, self.lr, weight_decay=2e-4, lr_decay_rate=0.1
@@ -134,6 +168,7 @@ def client_fn(context: Context) -> SkinSureClient:
         - local-epochs: training epochs per FL round
         - batch-size: batch size for training
         - lr: learning rate
+        - seed: run seed (per-client seed = seed * 1000 + partition-id)
     """
     import csv
     import shutil
@@ -148,6 +183,7 @@ def client_fn(context: Context) -> SkinSureClient:
     local_epochs = int(cfg.get("local-epochs", 2))
     batch_size = int(cfg.get("batch-size", 16))
     lr = float(cfg.get("lr", 2e-4))
+    seed = int(cfg.get("seed", 42))
 
     hospital_names = ["hospital_a", "hospital_b", "hospital_c"]
     hospital_name = hospital_names[partition_id]
@@ -162,10 +198,10 @@ def client_fn(context: Context) -> SkinSureClient:
     val_dir = work_dir / "val"
 
     for path_str in shard_paths:
-        src = data_dir / path_str
+        src = resolve_csv_path(data_dir, path_str)
         if not src.exists():
             continue
-        parts = Path(path_str).parts
+        parts = csv_path_parts(path_str)
         original_split = parts[0]
         label = parts[1]
 
@@ -181,6 +217,7 @@ def client_fn(context: Context) -> SkinSureClient:
             shutil.copy2(str(src), str(dest))
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    set_seed(client_seed(seed, partition_id))
     model = create_model(backbone, num_classes=5, pretrained=False)
     model = model.to(device)
 
@@ -197,6 +234,8 @@ def client_fn(context: Context) -> SkinSureClient:
         local_epochs=local_epochs,
         batch_size=batch_size,
         lr=lr,
+        seed=seed,
+        client_index=partition_id,
     )
 
 

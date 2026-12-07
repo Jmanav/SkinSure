@@ -451,6 +451,9 @@ aggressive," so a noise-free baseline needs to exist first.
 - `flwr` added to `pyproject.toml` under `[project.optional-dependencies].federated`.
 - **Dataset:** 6,655 images across 5 target classes (from the 9-class IPD dataset). Per-class: Melanoma 1,587, Eczema 1,365, Keratosis 1,294, BCC 1,208, Tinea 1,201. Trainable pool: 5,658; Global test: 997.
 
+  > **SUPERSEDED 2026-12-07** — the re-run no longer uses the random 85/15 split; see
+  > "Re-run protocol (2026-12-07)" below. Kept for the history of the pre-fix numbers.
+  >
   > **UNRECONCILED — fix before the Phase 3/4 re-run (found 2026-11-03).** The
   > 5,658 / 997 figures above are the correct 85/15 split of the full 6,655-image
   > corpus, but **they are not what the manifest CSVs on disk contain.**
@@ -570,6 +573,27 @@ Tinea/Eczema-heavy, so Tinea gets concentrated local training signal).
 
 Keratosis is the thing to fix in later phases — likely more rounds, or a sharding strategy
 that does not leave any single hospital with too few Keratosis examples to learn from.
+
+### Re-run protocol (2026-12-07) — the four single-run caveats, fixed
+
+The 2026-12 Kaggle re-run (centralized 82.95% vs FedAvg 80.84%, one seed, 997-image
+random split) carried four caveats. All four are fixed in code; **no numbers exist yet
+under the new protocol** — everything above this section is pre-fix.
+
+| Caveat | Fix |
+|---|---|
+| Single seed, no CI | `--seed` on `scripts/train_baseline.py` and `scripts/run_fl_simulation.py` (`set_seed` in `src/training/train_utils.py`; per-client seed `seed*1000+i`, per-round `client_seed*1000+round`). Notebook `notebooks/kaggle_fl_rerun.ipynb` runs seeds 42/43/44 and reports mean ± SD, a t-based 95% CI on the paired gap, and per seed an exact McNemar test and a 2,000-resample paired bootstrap over images. Splits/shards are fixed across seeds; only training randomness varies. With n=3 the across-seed CI is wide — say so. |
+| Possible near-duplicate leakage | Test set is now the ensemble paper's **565-image de-duplicated test set**: the dataset's `test/` folder (727) minus the 162 images whose `min(pHash, dHash)` Hamming distance (64-bit) to any train/val image is ≤ 5, as computed by `paper/experiments/02_dedup_phash.ipynb` (pHash alone would remove only 51). Committed as `data/splits/source/test_clean_565.csv`; `make_splits.py --presplit --clean-test-manifest` builds test = 565, pool = `train/`+`val/` = 5,928. The 162 are excluded from everything. Residual: ~2,222 train↔val near-duplicate pairs remain *inside* the pool; they can straddle hospital shards and inflate local validation, but cannot reach the test set. |
+| `num_batches_tracked` averaging bug | `src/federated/params.py`: only floating-point state_dict entries are exchanged and aggregated (EfficientNet: 443 exchanged, 69 int64 buffers local). Used by client get/set, initial parameters and final-model reconstruction; length/shape mismatch raises. ConvNeXt/Swin have no integer buffers and are unaffected. |
+| 997 set not comparable | Gone for new runs: FL and centralized figures are on the 565 set, the same basis as the ensemble paper's primary metrics. The *training recipe* still differs from the ensemble notebooks (`train_utils.py`, not the v2 retrain notebooks), so compare FL vs its own centralized baseline, not vs the v2 checkpoints' 84.25%. |
+
+Other changes in the same pass: the baseline and each FL client now use the dataset's
+`train/`/`val/` folders as their train/val split (previously a random split of the pool);
+test evaluation reads the test CSV directly (`src/training/run_results.py`) and raises on a
+missing image rather than skipping it; each run writes
+`results_{centralized|federated}_<backbone>_seed<seed>.json` with per-image predictions,
+and checkpoints are `<backbone>_{baseline|federated}_seed<seed>.pth`. Pre-fix numbers in this
+file (on 904 or 997 images) must not be compared with post-fix numbers (565).
 
 ### What's next
 

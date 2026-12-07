@@ -5,8 +5,10 @@ See fedler.md Phase 0 and src/models/CLAUDE.md for design decisions.
 """
 from __future__ import annotations
 
+import os
+import random
 from collections import Counter
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import torch
@@ -55,6 +57,48 @@ DEFAULT_CFG = dict(
 )
 
 
+def set_seed(seed: int) -> None:
+    """Seed every RNG that affects training: ``random``, NumPy, torch (CPU + all CUDA).
+
+    Also sets ``PYTHONHASHSEED`` (only affects child processes such as dataloader
+    workers / Ray actors started afterwards; the current interpreter's hash seed
+    is fixed at startup) and forces cuDNN into deterministic, non-benchmark mode.
+
+    Full bitwise determinism on GPU is NOT guaranteed: some cuDNN/CUDA kernels
+    (e.g. atomic-add based backward passes) remain nondeterministic, and
+    ``torch.use_deterministic_algorithms`` is deliberately not enabled because it
+    raises on such ops. This is acceptable for a multi-seed study, where the
+    seed controls the dominant sources of variation (init, sampling order,
+    augmentation, dropout).
+    """
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    random.seed(seed)
+    np.random.seed(seed % (2**32))
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
+def seed_worker(worker_id: int) -> None:
+    """DataLoader ``worker_init_fn``: seed ``random``/NumPy in each worker.
+
+    torch already seeds each worker as ``base_seed + worker_id``, where
+    ``base_seed`` is drawn from the DataLoader's generator; this propagates that
+    seed to the other RNGs that torchvision transforms or user code may use.
+    """
+    worker_seed = torch.initial_seed() % (2**32)
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
+
+def make_generator(seed: int) -> torch.Generator:
+    """A CPU ``torch.Generator`` seeded with ``seed`` (for samplers / DataLoaders)."""
+    g = torch.Generator()
+    g.manual_seed(seed)
+    return g
+
+
 def get_train_transform(img_size: int = 224) -> transforms.Compose:
     return transforms.Compose([
         transforms.Resize((img_size + 32, img_size + 32)),
@@ -100,10 +144,14 @@ def make_dataloader(
     batch_size: int,
     num_workers: int = 1,
     is_train: bool = False,
+    generator: torch.Generator | None = None,
+    worker_init_fn: Callable[[int], None] | None = seed_worker,
 ) -> tuple[DataLoader, list[str]]:
     """Build a DataLoader from an ImageFolder directory.
 
     For training, uses WeightedRandomSampler to balance classes.
+    ``generator`` (if given) drives the sampler's draws and the per-worker base
+    seeds, making the sampling order and worker-side augmentation reproducible.
     Returns (dataloader, class_names).
     """
     dataset = ImageFolder(data_dir, transform=transform)
@@ -119,15 +167,19 @@ def make_dataloader(
             [class_counts[i] for i in range(len(classes))], dtype=torch.float
         )
         weights = [sample_weights[t] for t in dataset.targets]
-        sampler = WeightedRandomSampler(weights, num_samples=len(weights), replacement=True)
+        sampler = WeightedRandomSampler(
+            weights, num_samples=len(weights), replacement=True, generator=generator,
+        )
         loader = DataLoader(
             dataset, batch_size=batch_size, sampler=sampler,
             num_workers=num_workers, pin_memory=True,
+            generator=generator, worker_init_fn=worker_init_fn,
         )
     else:
         loader = DataLoader(
             dataset, batch_size=batch_size, shuffle=False,
             num_workers=num_workers, pin_memory=True,
+            generator=generator, worker_init_fn=worker_init_fn,
         )
     return loader, classes
 
@@ -205,11 +257,25 @@ def evaluate(
         all_preds.extend(logits.argmax(1).cpu().numpy())
         all_labels.extend(lbls.cpu().numpy())
 
-    all_preds = np.array(all_preds)
-    all_labels = np.array(all_labels)
+    metrics = metrics_from_predictions(np.array(all_preds), np.array(all_labels), classes)
+    return {"val_loss": total_loss / total, **metrics}
 
-    val_loss = total_loss / total
-    val_acc = correct / total
+
+def metrics_from_predictions(
+    all_preds: np.ndarray,
+    all_labels: np.ndarray,
+    classes: list[str],
+) -> dict[str, Any]:
+    """Accuracy, per-class sensitivity/specificity and the clinical composite.
+
+    ``all_preds`` / ``all_labels`` are integer class indices into ``classes``.
+    Keys: val_acc, melanoma_sensitivity, bcc_sensitivity, composite,
+    per_class_sensitivity (dict), per_class_specificity (dict).
+    """
+    all_preds = np.asarray(all_preds)
+    all_labels = np.asarray(all_labels)
+    total = len(all_labels)
+    val_acc = float((all_preds == all_labels).sum() / total) if total else 0.0
 
     per_class_sens = {}
     per_class_spec = {}
@@ -226,7 +292,6 @@ def evaluate(
     composite = 0.4 * mel_sens + 0.3 * bcc_sens + 0.3 * val_acc
 
     return {
-        "val_loss": val_loss,
         "val_acc": val_acc,
         "melanoma_sensitivity": mel_sens,
         "bcc_sensitivity": bcc_sens,
